@@ -4,7 +4,11 @@
 system (ATS) actually extracts from it, the candidate profile it would fill in, what goes wrong (icons, columns
 read in the wrong order, detached dates, missing contact details…) and how to fix it. Free and open source.
 
-[Try AuditMyCV online](https://auditmycv.com/).
+I built AuditMyCV mainly to try [Claude Code](https://claude.com/product/claude-code) on a real project.
+I also used [Codex in ChatGPT](https://openai.com/codex/) during development. I’m sharing the tool as is,
+without warranty, in the hope that it helps you spot problems in your own CV.
+
+[Try AuditMyCV online](https://auditmycv.com/). I host the public site at home and can’t guarantee its uptime.
 
 Most companies filter applications with an ATS before a human reads them. A CV that looks perfect in a PDF
 viewer can come out as scrambled text: the skills column mixed into the experience, the dates lost, the phone
@@ -210,11 +214,11 @@ docs/                       ARCHITECTURE, INFRA, SECURITY, SECURITY_AUDIT, OBSER
 
 ## Project origins
 
-Readers of *Writing your CV in LaTeX with moderncv* wanted to know how recruitment software would read their
-PDFs. AuditMyCV grew out of the readability checks that accompanied the templates.
+Readers of my guide *Writing your CV in LaTeX with moderncv* wanted to know how recruitment software would
+read their PDFs. AuditMyCV grew out of the readability checks that accompanied the templates.
 [English article](https://madrzejewski.com/en/articles/elegant-cv-latex-moderncv/) · [Article en français](https://madrzejewski.com/articles/creer-cv-elegant-latex-moderncv/) · [Original checks](analyzer/atscheck)
 
-[Alexis Madrzejewski](https://madrzejewski.com) developed AuditMyCV with help from [Claude Code](https://claude.com/product/claude-code).
+By [Alexis Madrzejewski](https://madrzejewski.com).
 
 ## License
 

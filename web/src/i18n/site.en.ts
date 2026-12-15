@@ -33,7 +33,6 @@ export const en: SiteDict = {
     groupProject: "The project",
     groupLegal: "Information",
     rights: "Readability check for CVs, free and open source.",
-    by: "Built by",
   },
   limit: "This diagnostic does not guarantee readability across all ATS platforms.",
   fictional: "FICTIONAL EXAMPLE",
@@ -47,7 +46,8 @@ export const en: SiteDict = {
     revealed: "readable?",
     lead: "Check the text extracted from your PDF. Spot reading issues and fix them before applying.",
     seeExample: "See an example",
-    access: "Free · No account · Open source",
+    access: "Free · No account",
+    openSource: "Open source",
     format: "PDF · up to 10 pages",
     demo: {
       title: "Sample CV",
@@ -185,7 +185,6 @@ export const en: SiteDict = {
         text: "You can export your data or delete your account from the My account page. Sensitive operations are logged with the IP address, kept for legal obligations. For any other request, contact the data controller.",
       },
     ],
-    draft: "Working draft · terms to validate before publication.",
   },
   trends: {
     title: "Trends: skills and keywords in CVs and job ads · AuditMyCV",
@@ -206,16 +205,14 @@ export const en: SiteDict = {
   about: {
     title: "About AuditMyCV",
     description:
-      "AuditMyCV is a free, open-source tool built by Alexis Madrzejewski after his article on LaTeX CVs and how ATS read them.",
+      "How AuditMyCV grew out of a guide to LaTeX CVs, with links to the original article and the analysis engine’s source code.",
     eyebrow: "About",
     heading: "A free tool, born from an article.",
-    lead: "AuditMyCV was built by Alexis Madrzejewski after his article on writing an elegant CV in LaTeX with moderncv, and the question readers asked most: can recruitment software actually read this CV?",
+    lead: "Readers of a guide to writing CVs in LaTeX wanted to know what recruitment software would see in their PDFs. AuditMyCV shows them the extracted text.",
     articleTitle: "The article behind the project",
     articleText: "Writing your CV in LaTeX with moderncv: the templates, the settings, and the “ATS” version built from the same file.",
     articleLink: "Read the article",
-    authorTitle: "The author",
-    authorText: "Alexis Madrzejewski. His site, articles and other projects are on madrzejewski.com.",
-    authorLink: "madrzejewski.com",
+    articleBy: "Article by",
     openTitle: "Free and open source",
     openText: "The service is free, with no ads. The code is public: analysis engine, API and website. CVs are only used to produce the report, and the published statistics are anonymous.",
     sourceLink: "See the source code",
@@ -238,7 +235,6 @@ export const en: SiteDict = {
       { title: "Acceptable use and logging", text: "No automated mass uploads, no bypassing of limits, no unlawful content. For security and legal obligations, sensitive operations (sign-in, upload, deletion, administration) are logged with the IP address and the date." },
       { title: "Contact and changes", text: "To exercise your rights or for any question, contact the service operator. These terms may change; the version in force is the one published on this page." },
     ],
-    draft: "Working draft · terms to be validated before publication.",
   },
   signIn: {
     title: "Sign in · AuditMyCV",

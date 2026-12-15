@@ -11,13 +11,6 @@ viewer can come out as scrambled text: the skills column mixed into the experien
 number turned into symbols. AuditMyCV shows you that text, with four different PDF extractors and two parsers,
 so you can fix the CV before you send it.
 
-[Alexis Madrzejewski](https://madrzejewski.com) used [Claude Code](https://claude.com/product/claude-code)
-to help generate the code for AuditMyCV. The project grew out of his article
-[Writing your CV in LaTeX with moderncv](https://madrzejewski.com/en/articles/elegant-cv-latex-moderncv/)
-([version française](https://madrzejewski.com/articles/creer-cv-elegant-latex-moderncv/)), and the question
-its readers asked most: can recruitment software actually read this CV? Its readability checks come from the
-ATS checker published with the article's LaTeX CV templates ([analyzer/atscheck](analyzer/atscheck)).
-
 ## Quick start
 
 You need [Docker](https://docs.docker.com/get-docker/) with the compose plugin, or
@@ -214,6 +207,14 @@ tests/security/             OWASP attacks to replay against a local stack
 docs/                       ARCHITECTURE, INFRA, SECURITY, SECURITY_AUDIT, OBSERVABILITY
 .devcontainer/, .vscode/    development container and the editor's suggested extensions and settings
 ```
+
+## Project origins
+
+Readers of *Writing your CV in LaTeX with moderncv* wanted to know how recruitment software would read their
+PDFs. AuditMyCV grew out of the readability checks that accompanied the templates.
+[English article](https://madrzejewski.com/en/articles/elegant-cv-latex-moderncv/) · [Article en français](https://madrzejewski.com/articles/creer-cv-elegant-latex-moderncv/) · [Original checks](analyzer/atscheck)
+
+[Alexis Madrzejewski](https://madrzejewski.com) developed AuditMyCV with help from [Claude Code](https://claude.com/product/claude-code).
 
 ## License
 

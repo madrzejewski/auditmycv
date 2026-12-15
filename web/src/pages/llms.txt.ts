@@ -3,6 +3,7 @@
 import type { APIRoute } from "astro";
 import { siteDict, path } from "../i18n";
 import { audit } from "../i18n/audit";
+import { repoUrl } from "../lib/site";
 
 export const GET: APIRoute = ({ site }) => {
   const fr = siteDict("fr");
@@ -13,7 +14,7 @@ export const GET: APIRoute = ({ site }) => {
 
 > ${en.home.description}
 
-AuditMyCV checks how applicant tracking systems (ATS) read a PDF CV. It extracts the text with several independent extractors (pdftotext, pdfminer.six, pypdf, Apache Tika) and a CV parser, then reports findings with the passage concerned and a suggested fix: missing text, reading order, detached dates, columns, unreadable icons or fonts, contact details. The service is free and open source: the full report needs no account (up to 10 analyses a day), a free account adds AI analysis, comparison with a job ad and projects. It was built by Alexis Madrzejewski (${"https://madrzejewski.com"}) after his article on LaTeX CVs and ATS.
+AuditMyCV checks how applicant tracking systems (ATS) read a PDF CV. It extracts the text with several independent extractors (pdftotext, pdfminer.six, pypdf, Apache Tika) and a CV parser, then reports findings with the passage concerned and a suggested fix: missing text, reading order, detached dates, columns, unreadable icons or fonts, contact details. The service is free and open source: the full report needs no account (up to 10 analyses a day), a free account adds AI analysis, comparison with a job ad and projects.${repoUrl ? ` [Source code](${repoUrl}).` : ""}
 
 ## Pages (English)
 

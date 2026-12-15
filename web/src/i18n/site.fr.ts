@@ -35,7 +35,6 @@ export const fr = {
     groupProject: "Le projet",
     groupLegal: "Informations",
     rights: "Diagnostic de lisibilité des CV, gratuit et open source.",
-    by: "Conçu par",
   },
   limit: "Ce diagnostic ne garantit pas la lecture par tous les ATS.",
   fictional: "EXEMPLE FICTIF",
@@ -49,7 +48,8 @@ export const fr = {
     revealed: "lisible ?",
     lead: "Vérifiez le texte extrait de votre PDF. Repérez les problèmes de lecture et les points à corriger avant de postuler.",
     seeExample: "Voir un exemple",
-    access: "Gratuit · Sans compte · Open source",
+    access: "Gratuit · Sans compte",
+    openSource: "Open source",
     format: "PDF · 10 pages maximum",
     demo: {
       title: "CV de démonstration",
@@ -187,7 +187,6 @@ export const fr = {
         text: "Vous pouvez exporter vos données ou supprimer votre compte depuis la page Mon compte. Les opérations sensibles sont journalisées avec l’adresse IP, conservée pour nos obligations légales. Pour toute autre demande, contactez le responsable du traitement.",
       },
     ],
-    draft: "Document de travail · règles à valider avant publication.",
   },
   trends: {
     title: "Tendances : compétences et mots-clés des CV et des offres · AuditMyCV",
@@ -208,16 +207,14 @@ export const fr = {
   about: {
     title: "À propos d’AuditMyCV",
     description:
-      "AuditMyCV est un outil gratuit et open source, conçu par Alexis Madrzejewski après son article sur les CV en LaTeX et leur lecture par les ATS.",
+      "L’origine d’AuditMyCV, le guide sur les CV en LaTeX et le code source du moteur d’analyse.",
     eyebrow: "À propos",
     heading: "Un outil gratuit, né d’un article.",
-    lead: "AuditMyCV a été conçu par Alexis Madrzejewski, à la suite de son article sur la création d’un CV élégant en LaTeX avec moderncv, et de la question qui revenait le plus souvent : un logiciel de recrutement arrive-t-il à lire ce CV ?",
+    lead: "Les lecteurs du guide sur les CV en LaTeX voulaient savoir ce qu’un logiciel de recrutement lirait dans leur PDF. AuditMyCV leur montre le texte qui en ressort.",
     articleTitle: "L’article à l’origine du projet",
     articleText: "Créer un CV élégant en LaTeX avec moderncv : les modèles, les réglages, et la version « ATS » qui se construit depuis le même fichier.",
     articleLink: "Lire l’article",
-    authorTitle: "L’auteur",
-    authorText: "Alexis Madrzejewski. Son site, ses articles et ses autres projets sont sur madrzejewski.com.",
-    authorLink: "madrzejewski.com",
+    articleBy: "Un article de",
     openTitle: "Gratuit et open source",
     openText: "Le service est gratuit, sans publicité. Le code est publié : moteur d’analyse, API et site. Les CV ne servent qu’à produire le rapport, et les statistiques publiées sont anonymes.",
     sourceLink: "Voir le code source",
@@ -240,7 +237,6 @@ export const fr = {
       { title: "Usage acceptable et journal", text: "Pas d’envoi automatisé en masse, pas de contournement des limites, pas de contenu illicite. Pour la sécurité et nos obligations légales, les opérations sensibles (connexion, envoi, suppression, actions d’administration) sont journalisées avec l’adresse IP et la date." },
       { title: "Contact et modifications", text: "Pour exercer vos droits ou pour toute question, contactez le responsable du service. Ces conditions peuvent évoluer ; la version en vigueur est celle publiée sur cette page." },
     ],
-    draft: "Document de travail · conditions à faire valider avant publication.",
   },
   signIn: {
     title: "Connexion · AuditMyCV",

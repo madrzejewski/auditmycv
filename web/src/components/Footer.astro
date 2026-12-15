@@ -1,7 +1,7 @@
 ---
 import Logo from "./Logo.astro";
 import { path, siteDict, type Lang, type RouteKey } from "../i18n";
-import { author, donateUrl, repoUrl } from "../lib/site";
+import { donateUrl, repoUrl } from "../lib/site";
 
 interface Props {
   lang: Lang;
@@ -21,7 +21,7 @@ const groups: { title: string; links: Link[] }[] = [
     title: d.groupProject,
     links: [
       page("about", d.about),
-      ...(repoUrl ? [{ label: d.github, href: repoUrl }] : []),
+      ...(repoUrl ? [{ label: repoUrl.startsWith("https://github.com/") ? "GitHub" : d.github, href: repoUrl }] : []),
       ...(donateUrl ? [{ label: d.donate, href: donateUrl, accent: true }] : []),
     ],
   },
@@ -33,9 +33,7 @@ const groups: { title: string; links: Link[] }[] = [
   <div class="grid gap-8 border-t border-line py-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-12">
     <div class="flex max-w-sm flex-col gap-2">
       <a href={path("home", lang)} aria-label={siteDict(lang).meta.homeLabel} class="self-start rounded-md"><Logo /></a>
-      <p class="text-small text-muted">
-        {d.rights} {d.by} <a class="text-small text-ink underline underline-offset-[0.18em] hover:text-brand" href={author.url}>{author.name}</a>.
-      </p>
+      <p class="text-small text-muted">{d.rights}</p>
     </div>
     <nav aria-label={d.footer} class="grid grid-cols-2 gap-x-6 gap-y-7 sm:grid-cols-3">
       {

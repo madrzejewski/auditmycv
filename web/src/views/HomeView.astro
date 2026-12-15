@@ -9,7 +9,7 @@ import type { IconName } from "../lib/icons";
 import type { Tone } from "../lib/tones";
 import { faqPage, graph, organization, person, webApplication, webPage, website } from "../lib/seo";
 import { path, siteDict, type Lang } from "../i18n";
-import { author } from "../lib/site";
+import { author, repoUrl } from "../lib/site";
 
 interface Props {
   lang: Lang;
@@ -41,7 +41,9 @@ const schema = graph(
         <a class="link" href={path("sample", lang)}>{h.seeExample}</a>
       </div>
       <p class="flex flex-col">
-        <span class="text-label text-ink">{h.access}</span>
+        <span class="text-label text-ink">
+          {h.access} · {repoUrl ? <a class="underline underline-offset-2 hover:text-brand" href={repoUrl}>{h.openSource}</a> : h.openSource}
+        </span>
         <span class="text-small text-muted">{h.format}</span>
       </p>
     </div>

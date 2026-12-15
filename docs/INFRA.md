@@ -183,8 +183,10 @@ the deployment machine. [Release workflow](../.github/workflows/release.yml)
 
 GHCR creates new packages as private by default. For private images, give the deployment account read
 access to the five packages. In the private inventory, set `registry_username` to that GitHub login and
-store a GitHub **personal access token (classic)** with only `read:packages` as `vault_ghcr_read_token` in
-the encrypted vault. For anonymous pulls, explicitly make all five packages public and set
+sign in to GitHub with that account. [Create a classic token for package downloads](https://github.com/settings/tokens/new?scopes=read%3Apackages).
+Give it a name and an expiration date, select only `read:packages`, then click **Generate token**.
+Copy the token into the encrypted inventory using `ansible-vault edit` as shown below. The YAML key is
+`vault_ghcr_read_token`. For anonymous pulls, explicitly make all five packages public and set
 `registry_username: ""` in the inventory.
 [GitHub Container Registry documentation](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 

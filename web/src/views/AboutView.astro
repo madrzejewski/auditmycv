@@ -29,11 +29,7 @@ const schema = graph(
       <h2 id="article-title" class="text-h3">{a.articleTitle}</h2>
       <p class="text-proof">{a.articleText}</p>
       <a class="btn self-start" href={author.article[lang]}>{a.articleLink}<Icon name="arrow" /></a>
-    </section>
-    <section class="card flex flex-col gap-3 p-6" aria-labelledby="author-title">
-      <h2 id="author-title" class="text-h3 text-ink">{a.authorTitle}</h2>
-      <p class="text-body text-muted">{a.authorText}</p>
-      <a class="link self-start" href={author.url}>{a.authorLink}</a>
+      <p class="text-small">{a.articleBy} <a class="underline underline-offset-2" href={author.url}>{author.name}</a></p>
     </section>
     <section class="card flex flex-col gap-3 p-6" aria-labelledby="open-title">
       <h2 id="open-title" class="text-h3 text-ink">{a.openTitle}</h2>

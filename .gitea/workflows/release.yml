@@ -1,0 +1,88 @@
+# Release: builds the images and pushes them to Gitea's registry.
+#   git tag v1.0.0 && git push gitea v1.0.0
+# Images: <CI_REGISTRY>/<owner>/atscan-{api,worker,runner,web}:<version>, and
+# the analysis engine atscan-analyzer:<analyzer/VERSION> when that version is
+# not published yet (an engine version is never overwritten).
+# Deploying stays manual: Ansible, from your machine (docs/INFRA.md).
+#
+# Gitea settings (organisation or repository):
+#   variable CI_REGISTRY                    registry host, e.g. git.example.com:3000
+#   secrets  CI_REGISTRY_USER, CI_REGISTRY_TOKEN   an account allowed to write packages
+#   variables SITE_URL (https://auditmycv.com by default), PUBLIC_REPO_URL, PUBLIC_DONATE_URL (optional)
+name: Release images
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build (e.g. 1.0.1)"
+        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: artwork-docker-build
+    container:
+      image: node:24-bookworm-slim
+      volumes:
+        - /var/run/docker.sock:/var/run/docker.sock
+    timeout-minutes: 60
+    steps:
+      - name: Install Docker CLI, make and git
+        run: |
+          set -eu
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git make
+          install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+          echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable" \
+            > /etc/apt/sources.list.d/docker.list
+          apt-get update
+          apt-get install -y --no-install-recommends docker-ce-cli docker-buildx-plugin
+
+      - name: Checkout
+        uses: https://github.com/actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not a version: $v"; exit 1; }
+          # Without the variable, docker login would silently target Docker Hub.
+          [ -n "${{ vars.CI_REGISTRY }}" ] || { echo "Gitea variable CI_REGISTRY is not set for this repository (org or repo settings > Actions > Variables)"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+          echo "REGISTRY=${{ vars.CI_REGISTRY }}/${{ gitea.repository_owner }}" >> "$GITHUB_ENV"
+
+      - name: Log in to the registry
+        env:
+          USER: ${{ secrets.CI_REGISTRY_USER }}
+          TOKEN: ${{ secrets.CI_REGISTRY_TOKEN }}
+        run: printf '%s' "$TOKEN" | docker login "${{ vars.CI_REGISTRY }}" -u "$USER" --password-stdin
+
+      - name: Application images
+        run: |
+          make push VERSION="$VERSION" REGISTRY="$REGISTRY" \
+            SITE_URL="${{ vars.SITE_URL || 'https://auditmycv.com' }}" \
+            PUBLIC_REPO_URL="${{ vars.PUBLIC_REPO_URL }}" PUBLIC_DONATE_URL="${{ vars.PUBLIC_DONATE_URL }}"
+
+      - name: Analysis engine (only a new version)
+        run: |
+          engine="$REGISTRY/atscan-analyzer:$(cat analyzer/VERSION)"
+          if docker manifest inspect "$engine" >/dev/null 2>&1; then
+            echo "$engine is already published"
+          else
+            make release-engine REGISTRY="$REGISTRY"
+          fi
+
+      - name: Log out
+        if: always()
+        run: docker logout "${{ vars.CI_REGISTRY }}" || true

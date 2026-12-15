@@ -1,0 +1,25 @@
+---
+import Base from "../layouts/Base.astro";
+import PageIntro from "../components/PageIntro.astro";
+import StatusPage from "../islands/StatusPage";
+import { breadcrumbs, graph, organization, webPage } from "../lib/seo";
+import { path, siteDict, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const d = siteDict(lang);
+const st = d.statusPage;
+const site = Astro.site!;
+const schema = graph(
+  organization(site),
+  webPage(site, new URL(path("status", lang), site), lang, st.title, st.description),
+  breadcrumbs(site, lang, [{ key: "status", name: d.nav.status }]),
+);
+---
+
+<Base lang={lang} route="status" title={st.title} description={st.description} schema={schema}>
+  <PageIntro eyebrow={st.eyebrow} title={st.heading} lead={st.lead} />
+  <StatusPage lang={lang} client:load />
+</Base>

@@ -1,0 +1,14 @@
+{
+  // Go: gopls and the project's golangci-lint configuration (backend/.golangci.yml).
+  "go.lintTool": "golangci-lint",
+  "go.lintFlags": ["--config=${workspaceFolder}/backend/.golangci.yml"],
+  "[go]": { "editor.formatOnSave": true },
+  // TypeScript of the website's own node_modules.
+  "typescript.tsdk": "web/node_modules/typescript/lib",
+  "files.associations": {
+    "Caddyfile": "caddyfile",
+    "compose*.yaml": "dockercompose"
+  },
+  "ansible.python.interpreterPath": "/usr/bin/python3",
+  "files.exclude": { "**/__pycache__": true, "web/.astro": true }
+}

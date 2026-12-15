@@ -1,0 +1,32 @@
+# golangci-lint v2: the standard linters (errcheck, govet, ineffassign,
+# staticcheck, unused), plus gofmt/goimports and a few bug finders.
+version: "2"
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - misspell
+    - nilerr
+    - unconvert
+  settings:
+    errcheck:
+      # Closing what was only read, and best-effort writes of plain-text
+      # answers, have nothing useful to do with an error.
+      exclude-functions:
+        - (io.ReadCloser).Close
+        - (io.Closer).Close
+        - (net.Conn).Close
+        - (net.Listener).Close
+        - (*os.File).Close
+        - os.RemoveAll
+        - fmt.Fprintln
+        - fmt.Fprintf
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [errcheck]
+formatters:
+  enable:
+    - gofmt
+    - goimports

@@ -1,0 +1,14 @@
+- name: Reload prometheus
+  ansible.builtin.command: docker kill --signal HUP atscan-prometheus
+  changed_when: true
+  failed_when: false
+
+- name: Reload alertmanager
+  ansible.builtin.command: docker kill --signal HUP atscan-alertmanager
+  changed_when: true
+  failed_when: false
+
+- name: Restart grafana
+  ansible.builtin.command: docker restart atscan-grafana
+  changed_when: true
+  failed_when: false

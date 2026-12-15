@@ -1,0 +1,126 @@
+# AuditMyCV on your own machine, for your own CVs:
+#
+#   docker compose up -d        then open http://localhost:8080
+#
+# Nothing to prepare: the keys are generated at first start (volume
+# "secrets"), the engine version is published automatically, and daily
+# limits are lifted. Optional settings go in a .env file next to this one
+# (see .env.example): ANTHROPIC_API_KEY for the AI review, SMTP_* for login
+# emails, PORT, PUBLIC_URL...
+#
+# Reduced isolation, on purpose: the analyzer runs inside the runner's
+# container (one hardened container, no Docker socket, no micro-VM per PDF).
+# Fine for files you trust; to open the service to the public, deploy with
+# ansible/ (runners in micro-VMs, antivirus, monitoring).
+#
+# Options:
+#   docker compose --profile monitoring up -d   Prometheus :9090, Grafana :3000 (localhost)
+#   docker compose --profile antivirus up -d    ClamAV (set CLAMAV_ADDR, ANTIVIRUS_REQUIRED, see compose/antivirus.yaml)
+#   docker compose exec api /api create-admin you@example.com    an admin account
+#
+# Development (hot reload, docker sandbox driver): compose.dev.yaml.
+name: auditmycv
+
+include:
+  - compose/monitoring.yaml
+  - compose/antivirus.yaml
+
+x-control-env: &control-env
+  ATSCAN_ENV: ${ATSCAN_ENV:-dev}
+  PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+  DATABASE_URL: postgres://atscan:${POSTGRES_PASSWORD:-atscan}@db:5432/atscan?sslmode=disable
+  STORAGE_DIR: /data/uploads
+  ATSCAN_SECRETS_DIR: /data/secrets
+  AUTO_PUBLISH_ENGINES: "true"
+  DISABLE_QUOTAS: ${DISABLE_QUOTAS:-true}
+  ANTIVIRUS_REQUIRED: ${ANTIVIRUS_REQUIRED:-false}
+  # The site's Caddy, on the compose network, forwards the client address.
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: atscan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atscan}
+      POSTGRES_DB: atscan
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "atscan"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+
+  api:
+    <<: *hardening
+    build: { context: ., target: api, args: { VERSION: selfhost } }
+    env_file: [{ path: .env, required: false }]
+    environment: *control-env
+    volumes: [uploads:/data/uploads, secrets:/data/secrets]
+    depends_on: { db: { condition: service_healthy } }
+
+  worker:
+    <<: *hardening
+    build: { context: ., target: worker, args: { VERSION: selfhost } }
+    env_file: [{ path: .env, required: false }]
+    environment: *control-env
+    volumes: [uploads:/data/uploads, secrets:/data/secrets]
+    depends_on: { db: { condition: service_healthy } }
+
+  # Engine + runner in one image; the analyzer is a child process of the
+  # runner (SANDBOX_DRIVER=process).
+  runner:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: analyzer/Dockerfile
+      target: standalone
+      # ENGINE_IMAGE=atscan-analyzer:2.2.1 (or a registry image) skips building the engine.
+      args: { VERSION: selfhost, ENGINE_BASE: "${ENGINE_IMAGE:-engine}" }
+    environment:
+      RUNNER_API_URL: http://api:8080
+      RUNNER_NAME: local
+      RUNNER_LABELS: driver=process
+      # Read once, to register: the token set in .env if any, else the one the
+      # API generated into the secrets volume.
+      RUNNER_REGISTRATION_TOKEN: ${RUNNER_REGISTRATION_TOKEN:-}
+      ATSCAN_SECRETS_DIR: /data/secrets
+      RUNNER_SLOTS: ${RUNNER_SLOTS:-2}
+      SANDBOX_TIMEOUT: ${SANDBOX_TIMEOUT:-60s}
+      CLAMAV_ADDR: ${CLAMAV_ADDR:-}
+    volumes:
+      - runner:/var/lib/atscan-runner
+      - secrets:/data/secrets:ro
+      - clamav_socket:/run/clamav
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=512m"]
+    mem_limit: ${RUNNER_MEMORY:-3g}
+    pids_limit: 256
+    stop_grace_period: 90s # drains: finishes the analyses in progress
+    depends_on: [api]
+
+  # The website (static build) and the routing to the API.
+  site:
+    <<: *hardening
+    build:
+      context: ./web
+      target: serve
+      args:
+        SITE_URL: "${PUBLIC_URL:-http://localhost:8080}"
+        PUBLIC_DONATE_URL: "${PUBLIC_DONATE_URL:-}"
+        PUBLIC_REPO_URL: "${PUBLIC_REPO_URL:-}"
+    environment: { API_UPSTREAM: "api:8080" }
+    ports: ["${PORT:-8080}:8080"]
+    tmpfs: [/data, /config]
+    depends_on: [api]
+
+volumes:
+  db:
+  uploads:
+  secrets:
+  runner:

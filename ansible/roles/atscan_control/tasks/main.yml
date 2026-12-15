@@ -1,0 +1,111 @@
+- name: Registry login
+  community.docker.docker_login:
+    registry_url: "{{ registry_host }}"
+    username: "{{ registry_username }}"
+    password: "{{ registry_password }}"
+  no_log: true
+
+- name: Config directory
+  ansible.builtin.file:
+    path: "{{ atscan_config_dir }}"
+    state: directory
+    mode: "0700"
+
+# 65532: the non-root user of the distroless images.
+- name: Uploads directory (encrypted PDFs)
+  ansible.builtin.file:
+    path: "{{ atscan_uploads_dir }}"
+    state: directory
+    owner: "65532"
+    group: "65532"
+    mode: "0700"
+
+- name: Environment file (secrets, mode 0600)
+  ansible.builtin.template:
+    src: control.env.j2
+    dest: "{{ atscan_config_dir }}/control.env"
+    mode: "0600"
+  register: control_env
+  no_log: true
+
+- name: Pull images
+  community.docker.docker_image_pull:
+    name: "{{ item }}"
+  loop: ["{{ atscan_api_image }}", "{{ atscan_worker_image }}", "{{ atscan_web_image }}"]
+
+# The API migrates the database at start (advisory lock: safe with the worker).
+# The images carry their health check (GET /healthz): docker ps shows it.
+- name: API container
+  community.docker.docker_container:
+    name: atscan-api
+    image: "{{ atscan_api_image }}"
+    restart_policy: unless-stopped
+    recreate: "{{ control_env.changed }}"
+    env_file: "{{ atscan_config_dir }}/control.env"
+    networks: [{ name: atscan }]
+    volumes: ["{{ atscan_uploads_dir }}:/data/uploads"]
+    published_ports: "{{ [control_metrics_publish_ip ~ ':9101:9101'] if control_metrics_publish_ip | length > 0 else [] }}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
+    stop_timeout: 25
+
+# Website: Caddy serving the static build, /api and /r proxied to atscan-api.
+- name: Web container
+  community.docker.docker_container:
+    name: atscan-web
+    image: "{{ atscan_web_image }}"
+    restart_policy: unless-stopped
+    env: { API_UPSTREAM: "atscan-api:8080" }
+    networks: [{ name: atscan }]
+    user: "65532:65532"
+    read_only: true
+    tmpfs: ["/data:uid=65532,gid=65532", "/config:uid=65532,gid=65532"]
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
+
+- name: Worker container (AI, housekeeping, requeue)
+  community.docker.docker_container:
+    name: atscan-worker
+    image: "{{ atscan_worker_image }}"
+    restart_policy: unless-stopped
+    recreate: "{{ control_env.changed }}"
+    env_file: "{{ atscan_config_dir }}/control.env"
+    networks: [{ name: atscan }]
+    volumes: ["{{ atscan_uploads_dir }}:/data/uploads"]
+    published_ports: "{{ [control_metrics_publish_ip ~ ':9102:9101'] if control_metrics_publish_ip | length > 0 else [] }}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
+    stop_timeout: 35
+
+- name: API healthy
+  ansible.builtin.command: docker inspect --format '{{ '{{' }}.State.Health.Status{{ '}}' }}' atscan-api
+  register: api_health
+  retries: 30
+  delay: 3
+  until: api_health.stdout == 'healthy'
+  changed_when: false
+
+- name: Worker healthy
+  ansible.builtin.command: docker inspect --format '{{ '{{' }}.State.Health.Status{{ '}}' }}' atscan-worker
+  register: worker_health
+  retries: 30
+  delay: 3
+  until: worker_health.stdout == 'healthy'
+  changed_when: false
+
+- name: Admin password is in the vault
+  ansible.builtin.assert:
+    that: atscan_admin_password | length >= 12
+    fail_msg: "set vault_atscan_admin_password (12+ characters) to create {{ atscan_admin_email }}"
+  when: atscan_admin_email | length > 0
+
+# The password goes through stdin ("-"): never on a command line, never in a log.
+- name: Admin account
+  ansible.builtin.command:
+    argv: [docker, exec, -i, atscan-api, /api, create-admin, "{{ atscan_admin_email }}", "-"]
+    stdin: "{{ atscan_admin_password }}"
+  when: atscan_admin_email | length > 0
+  changed_when: true
+  no_log: true

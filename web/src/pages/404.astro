@@ -1,0 +1,21 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import PageIntro from "../components/PageIntro.astro";
+import { path, siteDict } from "../i18n";
+
+// One 404 page for both languages: French first, English below.
+const fr = siteDict("fr").notFound;
+const en = siteDict("en").notFound;
+---
+
+<Base lang="fr" title={fr.title} description={fr.lead} noindex>
+  <PageIntro eyebrow={fr.eyebrow} title={fr.heading} lead={fr.lead}>
+    <a class="btn mt-4 self-start" href={path("home", "fr")}>{fr.back}<Icon name="arrow" /></a>
+  </PageIntro>
+  <div lang="en-GB" class="flex flex-col gap-3 border-t border-line py-8">
+    <p class="text-h3 text-ink">{en.heading}</p>
+    <p class="text-body text-muted">{en.lead}</p>
+    <a class="link self-start" href={path("home", "en")}>{en.back}</a>
+  </div>
+</Base>

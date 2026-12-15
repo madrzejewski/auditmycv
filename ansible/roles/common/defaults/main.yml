@@ -1,0 +1,29 @@
+# Inbound rules of this host, computed once from its groups, so that every
+# play writes the same firewall (several roles can share a host):
+#   control     80/443 (TLS, HTTP/3) from anywhere
+#   all hosts   node_exporter :9100 from the monitoring hosts
+#   runners     runner metrics :9103 from the monitoring hosts
+# Override firewall_extra for more: [{port: 5432, proto: tcp, from: ["10.0.0.5/32"]}]
+firewall_extra: []
+firewall_allow: >-
+  {{ ([{'port': 80, 'proto': 'tcp', 'from': ['0.0.0.0/0', '::/0']},
+       {'port': 443, 'proto': 'tcp', 'from': ['0.0.0.0/0', '::/0']},
+       {'port': 443, 'proto': 'udp', 'from': ['0.0.0.0/0', '::/0']}] if 'control' in group_names else [])
+     + ([{'port': 9100, 'proto': 'tcp', 'from': monitoring_cidrs | default([])}] if monitoring_cidrs | default([]) | length > 0 else [])
+     + ([{'port': runner_metrics_port | default(9103), 'proto': 'tcp', 'from': monitoring_cidrs | default([])}]
+        if 'runners' in group_names and monitoring_cidrs | default([]) | length > 0 else [])
+     + firewall_extra }}
+ssh_port: 22
+
+# Ansible's account on the hosts: a sudo user that logs in with SSH keys,
+# then root's SSH login is closed. Empty: no such account, root keeps a
+# key-only login. Its keys: admin_ssh_keys, or else root's authorized_keys.
+# A new host: once, playbooks/bootstrap.yml (connects as root), see docs/INFRA.md.
+# Keys added to admin_user by hand are removed (the list is exclusive).
+admin_user: ""
+admin_ssh_keys: []
+ssh_permit_root_login: "{{ 'no' if admin_user | length > 0 else 'prohibit-password' }}"
+
+# /etc/hosts entries, name: address. Example: the registry on the LAN,
+# {git.example.com: 192.168.1.10}.
+etc_hosts_overrides: {}

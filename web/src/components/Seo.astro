@@ -1,0 +1,56 @@
+---
+// Everything a page needs in <head> for search engines, answer engines and
+// link previews: canonical URL, hreflang alternates, Open Graph, JSON-LD.
+import type { Graph } from "schema-dts";
+import fontLatin from "../assets/fonts/inter-tight-latin.woff2?url";
+import { alternatesFor, siteDict, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+  title: string;
+  description: string;
+  noindex?: boolean | undefined;
+  schema?: Graph | undefined;
+}
+const { lang, title, description, noindex = false, schema } = Astro.props;
+const site = Astro.site!;
+const canonical = new URL(Astro.url.pathname.replace(/\.html$/, "").replace(/(.)\/$/, "$1"), site);
+const alternates = noindex ? [] : alternatesFor(canonical.pathname);
+const d = siteDict(lang);
+const ogImage = new URL(`/og-${lang}.png`, site);
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{title}</title>
+<meta name="description" content={description} />
+<link rel="preload" href={fontLatin} as="font" type="font/woff2" crossorigin />
+{
+  noindex ? (
+    <meta name="robots" content="noindex, nofollow" />
+  ) : (
+    <>
+      <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+      <link rel="canonical" href={canonical.href} />
+      {alternates.map((a) => <link rel="alternate" hreflang={a.lang} href={new URL(a.path, site).href} />)}
+    </>
+  )
+}
+<meta name="theme-color" content="#2145ff" />
+<meta name="color-scheme" content="light" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="icon" href="/favicon.ico" sizes="32x32" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content={d.meta.siteName} />
+<meta property="og:locale" content={d.meta.locale} />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={canonical.href} />
+<meta property="og:image" content={ogImage.href} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content={title} />
+<meta name="twitter:card" content="summary_large_image" />
+{schema && <script type="application/ld+json" is:inline set:html={JSON.stringify(schema).replace(/</g, "\\u003c")} />}

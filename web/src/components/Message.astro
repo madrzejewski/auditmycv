@@ -1,0 +1,24 @@
+---
+// Highlighted message (finding, suggestion, warning): pictogram, title, text.
+import Icon from "./Icon.astro";
+import type { IconName } from "../lib/icons";
+import { tones, type Tone } from "../lib/tones";
+
+interface Props {
+  tone: Tone;
+  title: string;
+  icon?: IconName;
+  headingLevel?: 2 | 3;
+}
+const { tone, title, icon, headingLevel = 3 } = Astro.props;
+const t = tones[tone];
+const H = `h${headingLevel}`;
+---
+
+<div class:list={["flex gap-3 rounded-xl px-5 py-4.5", t.bg]}>
+  <Icon name={icon ?? t.icon} class={t.text} />
+  <div class="flex flex-col gap-1.5">
+    <H class:list={["text-label", t.text]}>{title}</H>
+    <p class="text-body text-ink"><slot /></p>
+  </div>
+</div>

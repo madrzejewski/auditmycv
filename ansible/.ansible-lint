@@ -1,0 +1,6 @@
+# Roles share inventory variables on purpose (runner_*, firewall_allow,
+# caddy_extra_sites): role-prefixed names would hide that they are settings.
+skip_list:
+  - var-naming[no-role-prefix]
+exclude_paths:
+  - .collections/

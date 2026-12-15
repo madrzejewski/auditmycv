@@ -1,0 +1,16 @@
+{
+  // Suggested when the folder is opened. Keep in sync with .devcontainer/devcontainer.json.
+  "recommendations": [
+    "golang.go",
+    "astro-build.astro-vscode",
+    "bradlc.vscode-tailwindcss",
+    "ms-python.python",
+    "ms-vscode.makefile-tools",
+    "ms-azuretools.vscode-containers",
+    "redhat.vscode-yaml",
+    "redhat.ansible",
+    "matthewpi.caddyfile-support",
+    "davidanson.vscode-markdownlint",
+    "ms-vscode-remote.remote-containers"
+  ]
+}

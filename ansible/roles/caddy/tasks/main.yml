@@ -1,0 +1,38 @@
+# data and config (certificates) belong to Caddy's non-root user.
+- name: Caddy directories
+  ansible.builtin.file:
+    path: "{{ caddy_dir }}/{{ item }}"
+    state: directory
+    owner: "{{ omit if item == '' else caddy_uid }}"
+    group: "{{ omit if item == '' else caddy_uid }}"
+    mode: "{{ '0755' if item == '' else 'u=rwX,go=' }}"
+    recurse: "{{ item != '' }}"
+  loop: ["", data, config]
+
+- name: Caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: "{{ caddy_dir }}/Caddyfile"
+    mode: "0644"
+  register: caddyfile
+
+# Automatic HTTPS (Let's Encrypt), HTTP/3; behind another proxy, port 80 only.
+# The only published ports of the host. Non-root and without any capability:
+# ports 80 and 443 are opened to every user inside its own network namespace
+# (the sysctl), not on the host.
+- name: Caddy container
+  community.docker.docker_container:
+    name: atscan-caddy
+    image: "{{ caddy_image }}"
+    restart_policy: unless-stopped
+    recreate: "{{ caddyfile.changed }}"
+    networks: [{ name: atscan }]
+    published_ports: "{{ ['80:80'] if caddy_trusted_proxies else ['80:80', '443:443', '443:443/udp'] }}"
+    volumes:
+      - "{{ caddy_dir }}/Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "{{ caddy_dir }}/data:/data"
+      - "{{ caddy_dir }}/config:/config"
+    user: "{{ caddy_uid }}:{{ caddy_uid }}"
+    sysctls: { net.ipv4.ip_unprivileged_port_start: "0" }
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]

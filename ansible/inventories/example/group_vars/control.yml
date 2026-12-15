@@ -1,0 +1,20 @@
+# Control plane settings (API + worker). Secrets come from the vault.
+atscan_ai_model: claude-opus-5-5
+atscan_ai_daily_token_budget: 5000000
+atscan_ai_concurrency: 4
+atscan_ai_max_input_chars: 20000
+
+smtp_host: ""
+smtp_port: 587
+smtp_username: ""
+smtp_from: "AuditMyCV <no-reply@{{ atscan_domain }}>"
+
+# Optional: create this admin account at deploy. Its password comes from the
+# vault (vault_atscan_admin_password), sent on stdin, never shown or logged.
+atscan_admin_email: ""
+
+# Monitoring on a separate host: publish the API and worker metrics on this
+# PRIVATE address (VPN, private network). Docker's published ports bypass the
+# host firewall: never use a public address. Empty: not published (the
+# monitoring host is this host and reaches them on the Docker network).
+control_metrics_publish_ip: ""

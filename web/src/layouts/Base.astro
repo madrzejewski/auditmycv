@@ -1,0 +1,38 @@
+---
+import "../styles/global.css";
+import type { Graph } from "schema-dts";
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import Seo from "../components/Seo.astro";
+import { htmlLang, siteDict, type Lang, type RouteKey } from "../i18n";
+
+interface Props {
+  lang: Lang;
+  route?: RouteKey;
+  title: string;
+  description: string;
+  noindex?: boolean;
+  schema?: Graph;
+}
+const { lang, route, title, description, noindex, schema } = Astro.props;
+const d = siteDict(lang);
+---
+
+<!doctype html>
+<html lang={htmlLang[lang]}>
+  <head>
+    <Seo lang={lang} title={title} description={description} noindex={noindex} schema={schema} />
+    <!-- Signed-in hint written by the islands after /api/me: picks the navigation before first paint. -->
+    <script is:inline>
+      try { if (localStorage.getItem("amc:auth") === "1") document.documentElement.dataset.auth = "user"; } catch {}
+    </script>
+  </head>
+  <body class="flex min-h-dvh flex-col">
+    <a href="#main" class="sr-only z-50 rounded-lg bg-white px-4 py-3 text-label text-brand focus:not-sr-only focus:fixed focus:top-3 focus:left-3">{d.meta.skip}</a>
+    <Header lang={lang} route={route} />
+    <main id="main" tabindex="-1" class="container-page flex-1 pb-12 outline-none">
+      <slot />
+    </main>
+    <Footer lang={lang} />
+  </body>
+</html>

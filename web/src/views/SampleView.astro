@@ -1,0 +1,346 @@
+---
+// Sample audit: a fictional CV built with the usual mistakes, read step by
+// step (page, extracted text, ATS profile, problems, advice, fixed version).
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import Message from "../components/Message.astro";
+import PageIntro from "../components/PageIntro.astro";
+import Status from "../components/Status.astro";
+import { breadcrumbs, graph, organization, webPage } from "../lib/seo";
+import { tones } from "../lib/tones";
+import { audit, type FieldState } from "../i18n/audit";
+import { htmlLang, path, siteDict, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const d = siteDict(lang);
+const a = audit[lang];
+const cv = a.cv;
+const site = Astro.site!;
+const url = new URL(path("sample", lang), site);
+const stateTone: Record<FieldState, "success" | "warning" | "error"> = { ok: "success", partial: "warning", missing: "error" };
+const schema = graph(
+  organization(site),
+  webPage(site, url, lang, a.title, a.description),
+  {
+    "@type": "Article",
+    headline: a.heading,
+    description: a.description,
+    inLanguage: htmlLang[lang],
+    url: url.href,
+    author: { "@id": "https://madrzejewski.com/#person" },
+    articleSection: Object.values(a.steps),
+  },
+  breadcrumbs(site, lang, [{ key: "sample", name: d.nav.sample }]),
+);
+const stepIds = ["cv", "text", "fields", "problems", "advice", "fixed"] as const;
+---
+
+<Base lang={lang} route="sample" title={a.title} description={a.description} schema={schema}>
+  <PageIntro eyebrow={a.eyebrow} title={a.heading} lead={a.lead} />
+  <p class="mb-4 text-small text-muted">{a.fictional}</p>
+
+  <nav aria-label={a.toc} class="mb-6">
+    <ol class="flex flex-wrap gap-x-6 gap-y-2">
+      {stepIds.map((id) => <li><a class="link text-small" href={`#${id}`}>{a.steps[id]}</a></li>)}
+    </ol>
+  </nav>
+
+  {/* 1. The CV as designed */}
+  <section id="cv" class="scroll-mt-6 border-t border-line py-10" aria-labelledby="cv-title">
+    <h2 id="cv-title" class="title-section">{a.steps.cv}</h2>
+    <p class="mt-3 max-w-[52rem] text-body text-muted">{a.cvLead}</p>
+    <figure class="mt-6">
+      <div class="mx-auto max-w-[52rem] overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-line">
+        <p class="flex items-center justify-between border-b border-line px-6 py-2 text-micro text-muted">
+          <span>{cv.header}</span>
+          <span class="marker" aria-hidden="true">3</span>
+          <span class="sr-only">{a.marker(3)}</span>
+        </p>
+        <div class="grid sm:grid-cols-[14rem_1fr]">
+          <aside class="relative flex flex-col gap-5 bg-ink p-6 text-white">
+            <span class="marker absolute top-2 right-2" aria-hidden="true">4</span>
+            <span class="sr-only">{a.marker(4)}</span>
+            <div class="flex items-center gap-3">
+              <span class="grid size-16 place-items-center rounded-full bg-muted text-h3 text-white" aria-hidden="true">{cv.initials}</span>
+              <span class="marker" aria-hidden="true">8</span>
+              <span class="sr-only">{cv.photo} · {a.marker(8)}</span>
+            </div>
+            <ul class="flex flex-col gap-1.5 text-small">
+              <li class="flex items-center gap-2"><span class="glyph" aria-hidden="true">☎</span>{cv.phone}</li>
+              <li class="flex items-center gap-2 break-all"><span class="glyph" aria-hidden="true">✉</span>{cv.email}</li>
+              <li class="flex items-center gap-2"><span class="glyph" aria-hidden="true">⌖</span>{cv.city}<span class="marker" aria-hidden="true">5</span><span class="sr-only">{a.marker(5)}</span></li>
+              <li class="text-white/80">{cv.personal}</li>
+            </ul>
+            <div>
+              <p class="text-micro text-accent uppercase">{cv.skillsTitle}</p>
+              <ul class="mt-2 flex flex-col gap-1.5 text-small">
+                {
+                  cv.skills.map((s) => (
+                    <li class="flex items-center justify-between gap-3">
+                      {s.name}
+                      <svg width="72" height="8" viewBox="0 0 72 8" aria-hidden="true">
+                        <rect width="72" height="8" rx="4" fill="#526071" />
+                        <rect width={s.level * 14.4} height="8" rx="4" fill="#d5ff2f" />
+                      </svg>
+                    </li>
+                  ))
+                }
+              </ul>
+              <span class="marker mt-2" aria-hidden="true">6</span><span class="sr-only">{a.marker(6)}</span>
+            </div>
+            <div>
+              <p class="text-micro text-accent uppercase">{cv.langsTitle}</p>
+              <ul class="mt-2 flex flex-col gap-1.5 text-small">
+                {
+                  cv.langs.map((l) => (
+                    <li class="flex items-center justify-between gap-3">
+                      {l.name}
+                      <span class="tracking-widest text-accent" aria-hidden="true">{"★".repeat(l.stars)}<span class="text-white/40">{"★".repeat(5 - l.stars)}</span></span>
+                    </li>
+                  ))
+                }
+              </ul>
+            </div>
+            <div>
+              <p class="text-micro text-accent uppercase">{cv.qualitiesTitle}</p>
+              <p class="mt-2 text-small">{cv.qualities}</p>
+            </div>
+          </aside>
+          <div class="flex flex-col gap-5 p-6 text-ink">
+            <div>
+              <p class="text-h2 tracking-wide">{cv.name}</p>
+              <p class="text-label text-brand">{cv.role}</p>
+              <p class="mt-2 text-small text-muted italic">{cv.profile}</p>
+            </div>
+            <div>
+              <p class="flex items-center gap-2 border-b-2 border-brand pb-1 text-label uppercase">{cv.expTitle}<span class="marker" aria-hidden="true">1</span><span class="sr-only">{a.marker(1)}</span></p>
+              <ul class="mt-3 flex flex-col gap-3">
+                {
+                  cv.jobs.map((j, i) => (
+                    <li class="grid grid-cols-[1fr_auto] gap-x-4">
+                      <div>
+                        <p class="text-label">{j.title}</p>
+                        <ul class="mt-1 list-disc pl-5 text-small text-muted">
+                          {j.bullets.map((b) => <li>{b}</li>)}
+                        </ul>
+                      </div>
+                      <p class="flex items-start gap-1.5 text-small whitespace-nowrap text-brand">
+                        {j.dates}
+                        {i === 0 && <span class="marker" aria-hidden="true">2</span>}
+                        {i === 0 && <span class="sr-only">{a.marker(2)}</span>}
+                      </p>
+                    </li>
+                  ))
+                }
+              </ul>
+            </div>
+            <div>
+              <p class="border-b-2 border-brand pb-1 text-label uppercase">{cv.eduTitle}</p>
+              <ul class="mt-3 flex flex-col gap-2">
+                {
+                  cv.edu.map((e, i) => (
+                    <li class="grid grid-cols-[1fr_auto] gap-x-4 text-small">
+                      <p class="flex items-start gap-1.5">
+                        {e.title}
+                        {i === 1 && <span class="marker" aria-hidden="true">7</span>}
+                        {i === 1 && <span class="sr-only">{a.marker(7)}</span>}
+                      </p>
+                      <p class="whitespace-nowrap text-brand">{e.dates}</p>
+                    </li>
+                  ))
+                }
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+      <figcaption class="mt-3 text-center text-small text-muted">{a.cvCaption}</figcaption>
+    </figure>
+  </section>
+
+  {/* 2. Extracted text */}
+  <section id="text" class="scroll-mt-6 border-t border-line py-10" aria-labelledby="text-title">
+    <h2 id="text-title" class="title-section">{a.steps.text}</h2>
+    <p class="mt-3 max-w-[52rem] text-body text-muted">{a.textLead}</p>
+    <div class="mt-6 grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+      <figure>
+        <ol class="rounded-xl bg-ink p-5 font-mono text-small text-white">
+          {
+            a.extract.map((line, i) => {
+              const n = a.extractMarks[i];
+              return (
+                <li class="grid grid-cols-[2rem_1fr_auto] items-baseline gap-2">
+                  <span class="text-white/50 select-none" aria-hidden="true">{i + 1}</span>
+                  {n ? <mark class="highlight w-fit">{line}</mark> : <span>{line}</span>}
+                  {n ? <span class="marker" aria-hidden="true">{n}</span> : <span />}
+                  {n ? <span class="sr-only">{a.marker(n)}</span> : null}
+                </li>
+              );
+            })
+          }
+        </ol>
+        <figcaption class="mt-3 text-small text-muted">{a.textCaption}</figcaption>
+      </figure>
+      <ul class="flex flex-col gap-3">
+        {
+          a.textNotes.map((note) => (
+            <li class="flex gap-3">
+              <Icon name="order" class="mt-0.5 shrink-0 text-warning" />
+              <p class="text-body text-ink">{note}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  {/* 3. ATS profile */}
+  <section id="fields" class="scroll-mt-6 border-t border-line py-10" aria-labelledby="fields-title">
+    <h2 id="fields-title" class="title-section">{a.steps.fields}</h2>
+    <p class="mt-3 max-w-[52rem] text-body text-muted">{a.fieldsLead}</p>
+    <div class="mt-6 overflow-x-auto rounded-xl ring-1 ring-line">
+      <table class="w-full min-w-[36rem] bg-white text-left text-small">
+        <thead class="bg-page text-label text-ink">
+          <tr>
+            <th scope="col" class="px-4 py-3">{a.fieldHead.field}</th>
+            <th scope="col" class="px-4 py-3">{a.fieldHead.read}</th>
+            <th scope="col" class="px-4 py-3">{a.fieldHead.state}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {
+            a.fields.map((f) => (
+              <tr class="border-t border-line">
+                <th scope="row" class="px-4 py-3 text-label text-ink">{f.field}</th>
+                <td class="px-4 py-3 text-ink">
+                  {f.read}
+                  {f.problem && <a class="link ml-2 whitespace-nowrap text-small" href={`#problem-${f.problem}`}>{a.marker(f.problem)}</a>}
+                </td>
+                <td class="px-4 py-3"><Status tone={stateTone[f.state]} size="sm">{a.fieldStates[f.state]}</Status></td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {/* 4. Problems */}
+  <section id="problems" class="scroll-mt-6 border-t border-line py-10" aria-labelledby="problems-title">
+    <h2 id="problems-title" class="title-section">{a.steps.problems}</h2>
+    <p class="mt-3 max-w-[52rem] text-body text-muted">{a.problemsLead}</p>
+    <ol class="mt-6 flex flex-col gap-4">
+      {
+        a.problems.map((p, i) => (
+          <li id={`problem-${i + 1}`} class="card scroll-mt-6 p-5 md:p-6">
+            <div class="flex flex-wrap items-center gap-3">
+              <span class="marker marker-lg" aria-hidden="true">{i + 1}</span>
+              <h3 class="text-h3 text-ink">
+                <span class="sr-only">{a.marker(i + 1)} : </span>
+                {p.title}
+              </h3>
+              <Status tone={p.tone} size="sm">{a.labels.severity[p.tone]}</Status>
+            </div>
+            <dl class="mt-4 grid gap-4 md:grid-cols-3">
+              <div>
+                <dt class="text-micro text-muted uppercase">{a.labels.seen}</dt>
+                <dd class="mt-1 text-body text-ink">{p.seen}</dd>
+              </div>
+              <div>
+                <dt class="text-micro text-muted uppercase">{a.labels.why}</dt>
+                <dd class="mt-1 text-body text-ink">{p.why}</dd>
+              </div>
+              <div class:list={["rounded-lg p-3", tones.success.bg]}>
+                <dt class="text-micro text-success uppercase">{a.labels.fix}</dt>
+                <dd class="mt-1 text-body text-ink">{p.fix}</dd>
+              </div>
+            </dl>
+          </li>
+        ))
+      }
+    </ol>
+  </section>
+
+  {/* 5. Writing advice */}
+  <section id="advice" class="scroll-mt-6 border-t border-line py-10" aria-labelledby="advice-title">
+    <h2 id="advice-title" class="title-section">{a.steps.advice}</h2>
+    <p class="mt-3 max-w-[52rem] text-body text-muted">{a.adviceLead}</p>
+    <div class="mt-6 grid gap-4 lg:grid-cols-3">
+      {
+        a.advice.map((x) => (
+          <article class="card flex flex-col gap-3 p-5">
+            <h3 class="text-proof text-ink">{x.title}</h3>
+            <p class="rounded-lg bg-error-bg p-3 text-small text-ink">
+              <span class="block text-micro text-error uppercase">{a.beforeLabel}</span>
+              {x.before}
+            </p>
+            <p class="rounded-lg bg-success-bg p-3 text-small text-ink">
+              <span class="block text-micro text-success uppercase">{a.afterLabel}</span>
+              {x.after}
+            </p>
+            <p class="text-small text-muted">{x.text}</p>
+          </article>
+        ))
+      }
+    </div>
+  </section>
+
+  {/* 6. Fixed version */}
+  <section id="fixed" class="scroll-mt-6 border-t border-line py-10" aria-labelledby="fixed-title">
+    <h2 id="fixed-title" class="title-section">{a.steps.fixed}</h2>
+    <p class="mt-3 max-w-[52rem] text-body text-muted">{a.fixedLead}</p>
+    <figure class="mt-6">
+      <ol class="rounded-xl bg-ink p-5 font-mono text-small text-white">
+        {
+          a.fixedExtract.map((line, i) => (
+            <li class="grid grid-cols-[2rem_1fr] items-baseline gap-2">
+              <span class="text-white/50 select-none" aria-hidden="true">{i + 1}</span>
+              <span>{line}</span>
+            </li>
+          ))
+        }
+      </ol>
+      <figcaption class="mt-3 text-small text-muted">{a.fixedCaption}</figcaption>
+    </figure>
+    <div class="mt-4">
+      <Message tone="success" title={a.fixedResultTitle} headingLevel={3}>{a.fixedResult}</Message>
+    </div>
+  </section>
+
+  <section class="border-t border-line py-10" aria-labelledby="cta-title">
+    <h2 id="cta-title" class="title-section">{a.ctaTitle}</h2>
+    <p class="mt-3 max-w-[52rem] text-body text-muted">{a.cta}</p>
+    <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-4">
+      <a class="btn" href={path("analyze", lang)}>{d.nav.analyze}<Icon name="arrow" /></a>
+      <a class="link" href={path("method", lang)}>{d.nav.method}</a>
+    </div>
+  </section>
+</Base>
+
+<style>
+  .marker {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 1.375rem;
+    height: 1.375rem;
+    border-radius: 999px;
+    background: var(--color-error);
+    color: var(--color-white);
+    font: 600 0.75rem/1 var(--font-sans, inherit);
+  }
+  .marker-lg {
+    width: 2.25rem;
+    height: 2.25rem;
+    font-size: 1rem;
+  }
+  .glyph {
+    display: inline-grid;
+    place-items: center;
+    width: 1.25rem;
+    color: var(--color-accent);
+  }
+</style>

@@ -1,0 +1,4 @@
+clamav_image: docker.io/clamav/clamav:1.4
+clamav_dir: /srv/atscan/clamav
+# The runner reaches clamd through this socket (bind-mounted directory).
+clamav_socket_dir: "{{ clamav_dir }}/socket"

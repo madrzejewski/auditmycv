@@ -1,0 +1,181 @@
+# Prometheus scrapes:
+#   api, worker   on the Docker network "atscan" when this host is a control
+#                 host, else on control_metrics_publish_ip (a private address)
+#   runners       :9103 (host network, firewall: monitoring_cidrs only)
+#   every host    node_exporter :9100
+#   the public site, through the blackbox exporter (/healthz, /status, /)
+- name: AuditMyCV network (shared with the API when on the same host)
+  community.docker.docker_network:
+    name: atscan
+    ipam_config:
+      - subnet: 172.30.0.0/24
+
+- name: Directories
+  ansible.builtin.file:
+    path: "{{ monitoring_dir }}/{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    mode: "0755"
+  loop:
+    - { path: "", owner: root }
+    - { path: prometheus, owner: root }
+    - { path: prometheus-data, owner: "65534" }       # nobody, in the Prometheus image
+    - { path: alertmanager, owner: root }
+    - { path: alertmanager-data, owner: "65534" }
+    - { path: grafana, owner: root }
+    - { path: grafana-data, owner: "472" }            # grafana, in the Grafana image
+    - { path: grafana/dashboards, owner: root }
+    - { path: grafana/provisioning, owner: root }
+    - { path: grafana/provisioning/datasources, owner: root }
+    - { path: grafana/provisioning/dashboards, owner: root }
+    - { path: grafana/provisioning/plugins, owner: root }
+    - { path: grafana/provisioning/alerting, owner: root }
+
+- name: Prometheus configuration
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: "{{ monitoring_dir }}/prometheus/prometheus.yml"
+    mode: "0644"
+  notify: Reload prometheus
+
+- name: Alert rules (from the repository)
+  ansible.builtin.copy:
+    src: "{{ monitoring_src }}/alerts.yml"
+    dest: "{{ monitoring_dir }}/prometheus/alerts.yml"
+    mode: "0644"
+  notify: Reload prometheus
+
+- name: Blackbox probes
+  ansible.builtin.copy:
+    dest: "{{ monitoring_dir }}/prometheus/blackbox.yml"
+    mode: "0644"
+    content: |
+      modules:
+        http_2xx:
+          prober: http
+          timeout: 10s
+          http:
+            preferred_ip_protocol: ip4
+            fail_if_not_ssl: {{ (atscan_public_url | default('')).startswith('https') | lower }}
+        status_ok:
+          prober: http
+          timeout: 10s
+          http:
+            preferred_ip_protocol: ip4
+            valid_status_codes: [200]
+            fail_if_body_not_matches_regexp: ['"status":"(ok|degraded)"']
+  register: blackbox_conf
+
+- name: Alertmanager configuration
+  ansible.builtin.template:
+    src: alertmanager.yml.j2
+    dest: "{{ monitoring_dir }}/alertmanager/alertmanager.yml"
+    mode: "0600"
+    owner: "65534"
+  no_log: true
+  notify: Reload alertmanager
+
+- name: Grafana datasource and dashboard provider
+  ansible.builtin.copy:
+    src: "{{ monitoring_src }}/grafana/provisioning/{{ item }}"
+    dest: "{{ monitoring_dir }}/grafana/provisioning/{{ item }}"
+    mode: "0644"
+  loop: [datasources/prometheus.yml, dashboards/atscan.yml]
+  notify: Restart grafana
+
+- name: Grafana dashboards
+  ansible.builtin.copy:
+    src: "{{ monitoring_src }}/grafana/dashboards/"
+    dest: "{{ monitoring_dir }}/grafana/dashboards/"
+    mode: "0644"
+  notify: Restart grafana
+
+- name: Blackbox exporter
+  community.docker.docker_container:
+    name: atscan-blackbox
+    image: "{{ blackbox_image }}"
+    restart_policy: unless-stopped
+    recreate: "{{ blackbox_conf.changed }}"
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    networks: [{ name: atscan }]
+    volumes: ["{{ monitoring_dir }}/prometheus/blackbox.yml:/etc/blackbox/blackbox.yml:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
+
+- name: Alertmanager
+  community.docker.docker_container:
+    name: atscan-alertmanager
+    image: "{{ alertmanager_image }}"
+    restart_policy: unless-stopped
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    networks: [{ name: atscan }]
+    volumes:
+      - "{{ monitoring_dir }}/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro"
+      - "{{ monitoring_dir }}/alertmanager-data:/alertmanager"
+    read_only: true
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
+
+# Not published: reach it with an SSH tunnel (ssh -L 9090:172.30.0.x:9090) or
+# through Grafana's Explore.
+- name: Prometheus
+  community.docker.docker_container:
+    name: atscan-prometheus
+    image: "{{ prometheus_image }}"
+    restart_policy: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time={{ prometheus_retention }}
+      - --web.enable-lifecycle
+    networks: [{ name: atscan }]
+    volumes:
+      - "{{ monitoring_dir }}/prometheus:/etc/prometheus:ro"
+      - "{{ monitoring_dir }}/prometheus-data:/prometheus"
+    read_only: true
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
+
+- name: Grafana
+  community.docker.docker_container:
+    name: atscan-grafana
+    image: "{{ grafana_image }}"
+    restart_policy: unless-stopped
+    networks: [{ name: atscan }]
+    published_ports: ["127.0.0.1:3000:3000"]
+    env:
+      PROMETHEUS_URL: http://atscan-prometheus:9090
+      GF_SECURITY_ADMIN_PASSWORD: "{{ grafana_admin_password }}"
+      GF_SERVER_ROOT_URL: "{{ ('https://' ~ grafana_domain) if grafana_domain | length > 0 else 'http://127.0.0.1:3000' }}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/atscan.json
+    volumes:
+      - "{{ monitoring_dir }}/grafana/provisioning:/etc/grafana/provisioning:ro"
+      - "{{ monitoring_dir }}/grafana/dashboards:/var/lib/grafana/dashboards:ro"
+      - "{{ monitoring_dir }}/grafana-data:/var/lib/grafana"
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
+  no_log: true
+
+- name: Prometheus ready
+  ansible.builtin.command: docker exec atscan-prometheus wget -qO- http://127.0.0.1:9090/-/ready
+  register: prom_ready
+  retries: 20
+  delay: 3
+  until: prom_ready.rc == 0
+  changed_when: false
+
+- name: Scrape targets
+  ansible.builtin.command: >-
+    docker exec atscan-prometheus wget -qO- http://127.0.0.1:9090/api/v1/targets?state=active
+  register: prom_targets
+  changed_when: false
+
+- name: Targets down
+  ansible.builtin.debug:
+    msg: "{{ (prom_targets.stdout | from_json).data.activeTargets | selectattr('health', 'ne', 'up')
+             | map(attribute='scrapeUrl') | list }}"

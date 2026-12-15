@@ -1,0 +1,25 @@
+---
+import { icons, type IconName } from "../lib/icons";
+
+interface Props {
+  name: IconName;
+  size?: number;
+  class?: string;
+  /** Accessible name; without it the icon is decorative. */
+  label?: string;
+}
+const { name, size = 24, class: className, label } = Astro.props;
+---
+
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.8"
+  class:list={["shrink-0", className]}
+  role={label ? "img" : undefined}
+  aria-label={label}
+  aria-hidden={label ? undefined : "true"}
+  focusable="false"><path d={icons[name]}></path></svg>

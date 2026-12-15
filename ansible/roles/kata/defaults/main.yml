@@ -1,0 +1,10 @@
+# Kata Containers, static release: every binary (shim, hypervisors, guest
+# kernel and image) under /opt/kata. Pin the version and its SHA-256.
+# 3.32.0 at least with Docker 29: older shims pass Docker's time namespace to
+# the guest, which refuses it ("invalid namespace type", kata issue 13080).
+kata_version: "3.32.0"
+# From the release page (GitHub asset digest) of kata-static-<version>-amd64.tar.zst.
+kata_sha256: "1449ecea50bd91fa73a94648db195d18950fe869ba4b1f12d05f55f1fa7c1b01"
+kata_arch: amd64
+# Hypervisor: clh (Cloud Hypervisor, small and fast) or qemu.
+kata_hypervisor: clh

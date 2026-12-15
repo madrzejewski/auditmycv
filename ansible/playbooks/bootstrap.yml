@@ -1,0 +1,21 @@
+# Once per new host: connects as root (or bootstrap_user, e.g. the cloud
+# image's user), creates admin_user (sudo, root's SSH keys), checks that it
+# logs in and becomes root, then closes root's SSH login. Every later run
+# connects as admin_user (the inventory's ansible_user).
+#   ansible-playbook -i inventories/prod playbooks/bootstrap.yml --vault-password-file inventories/prod/.vault-pass
+# Play vars, not -e: the check task must still be able to connect as admin_user.
+- name: Admin account, root SSH login closed
+  hosts: all
+  vars:
+    ansible_user: "{{ bootstrap_user | default('root') }}"
+    ansible_become: "{{ bootstrap_user | default('root') != 'root' }}"
+  tasks:
+    - name: Admin account required
+      ansible.builtin.assert:
+        that: admin_user | length > 0
+        fail_msg: Set admin_user in the inventory first.
+
+    - name: SSH access
+      ansible.builtin.include_role:
+        name: common
+        tasks_from: ssh.yml

@@ -1,0 +1,10 @@
+atscan_env: prod
+atscan_config_dir: /etc/atscan
+atscan_uploads_dir: /srv/atscan/uploads
+atscan_api_image: "{{ registry_image_prefix }}/atscan-api:{{ atscan_version }}"
+atscan_worker_image: "{{ registry_image_prefix }}/atscan-worker:{{ atscan_version }}"
+# Static website + routing to the API (web/Dockerfile, built with SITE_URL = atscan_public_url).
+atscan_web_image: "{{ registry_image_prefix }}/atscan-web:{{ atscan_version }}"
+atscan_extra_env: {}
+# See inventories/example/group_vars/control.yml.
+control_metrics_publish_ip: ""

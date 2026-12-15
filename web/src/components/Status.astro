@@ -1,0 +1,19 @@
+---
+// "Constat" pill of the report: pictogram + label on a tinted background.
+import Icon from "./Icon.astro";
+import type { IconName } from "../lib/icons";
+import { tones, type Tone } from "../lib/tones";
+
+interface Props {
+  tone: Tone;
+  icon?: IconName;
+  size?: "md" | "sm";
+}
+const { tone, icon, size = "md" } = Astro.props;
+const t = tones[tone];
+---
+
+<span class:list={["inline-flex items-center gap-2 rounded-md text-label", t.bg, t.text, size === "md" ? "px-3 py-2" : "px-2.5 py-1.5"]}>
+  <Icon name={icon ?? t.icon} size={size === "md" ? 24 : 20} />
+  <slot />
+</span>

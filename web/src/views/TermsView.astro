@@ -1,0 +1,36 @@
+---
+import Base from "../layouts/Base.astro";
+import PageIntro from "../components/PageIntro.astro";
+import { breadcrumbs, graph, organization, webPage } from "../lib/seo";
+import { path, siteDict, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const d = siteDict(lang);
+const p = d.terms;
+const site = Astro.site!;
+const schema = graph(
+  organization(site),
+  webPage(site, new URL(path("terms", lang), site), lang, p.title, p.description),
+  breadcrumbs(site, lang, [{ key: "terms", name: d.nav.terms }]),
+);
+---
+
+<Base lang={lang} route="terms" title={p.title} description={p.description} schema={schema}>
+  <PageIntro eyebrow={p.eyebrow} title={p.heading} lead={p.lead} />
+  <ol class="grid max-w-[60rem] gap-x-10 gap-y-8 py-2 md:grid-cols-2">
+    {
+      p.blocks.map((b, i) => (
+        <li class="flex flex-col gap-2.5">
+          <h2 class="text-h3 text-ink">
+            <span class="text-brand">{i + 1}.</span> {b.title}
+          </h2>
+          <p class="text-body text-muted">{b.text}</p>
+        </li>
+      ))
+    }
+  </ol>
+  <p class="mt-8 text-small text-muted">{p.draft}</p>
+</Base>

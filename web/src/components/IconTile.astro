@@ -1,0 +1,16 @@
+---
+// Pictogram on a tinted square (home "what you check", method steps).
+import Icon from "./Icon.astro";
+import type { IconName } from "../lib/icons";
+import { tones, type Tone } from "../lib/tones";
+
+interface Props {
+  icon: IconName;
+  tone: Tone;
+}
+const { icon, tone } = Astro.props;
+---
+
+<span class:list={["inline-grid size-11 shrink-0 place-items-center rounded-lg", tones[tone].bg, tones[tone].text]}>
+  <Icon name={icon} />
+</span>

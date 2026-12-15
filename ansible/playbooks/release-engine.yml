@@ -1,0 +1,43 @@
+# Release a new analysis engine version:
+#   1. build and push the image:   make release-engine REGISTRY=registry.example.com/atscan
+#   2. add the version to atscan_engines (group_vars/all/main.yml)
+#   3. ansible-playbook playbooks/release-engine.yml -e engine_version=2.2.1 -e "engine_changelog='...'"
+#
+# Order matters: every runner gets the image first, then the version is
+# published (from then on new analyses use it, and users can refresh their
+# reports). No job ever waits for an engine that no runner has.
+- name: Check the release
+  hosts: control[0]
+  gather_facts: false
+  tasks:
+    - name: The version is listed in atscan_engines
+      ansible.builtin.assert:
+        that: engine_version in atscan_engines
+        fail_msg: "add {{ engine_version }} to atscan_engines first"
+
+- name: Runners get the new engine
+  hosts: runners
+  serial: "{{ runner_serial | default('50%') }}"
+  tasks:
+    - name: Runner role (pulls the new engine image)
+      ansible.builtin.include_role:
+        name: atscan_runner
+
+- name: Publish the version
+  hosts: control[0]
+  gather_facts: false
+  tasks:
+    - name: Publish
+      ansible.builtin.command:
+        argv: [docker, exec, atscan-api, /api, engine, publish, "{{ engine_version }}",
+               "{{ registry_image_prefix }}/atscan-analyzer:{{ engine_version }}", "{{ engine_changelog | default('') }}"]
+      changed_when: true
+
+    - name: Engines now
+      ansible.builtin.command: docker exec atscan-api /api engine list
+      register: engines
+      changed_when: false
+
+    - name: Show
+      ansible.builtin.debug:
+        msg: "{{ engines.stdout | from_json | map(attribute='version') | list }}"

@@ -1,0 +1,53 @@
+# ClamAV next to the runner: the runner streams each PDF to clamd before
+# the sandbox. clamd parses hostile files, so it gets no network at all;
+# freshclam (signature updates) has the network but never sees a file.
+- name: ClamAV directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: ["{{ clamav_dir }}", "{{ clamav_dir }}/db", "{{ clamav_socket_dir }}"]
+
+- name: Pull ClamAV
+  community.docker.docker_image_pull:
+    name: "{{ clamav_image }}"
+
+- name: Freshclam container (signatures; network, never a file)
+  community.docker.docker_container:
+    name: atscan-freshclam
+    image: "{{ clamav_image }}"
+    restart_policy: unless-stopped
+    env: { CLAMAV_NO_CLAMD: "true", CLAMAV_NO_MILTERD: "true" }
+    volumes: ["{{ clamav_dir }}/db:/var/lib/clamav"]
+    security_opts: ["no-new-privileges:true"]
+
+- name: First signatures downloaded (a few minutes on a new host)
+  ansible.builtin.wait_for:
+    path: "{{ clamav_dir }}/db/main.cvd"
+    timeout: 900
+
+- name: Clamd container (scans; no network)
+  community.docker.docker_container:
+    name: atscan-clamd
+    image: "{{ clamav_image }}"
+    restart_policy: unless-stopped
+    network_mode: none
+    # Before the image's init: the socket goes to the shared directory (owned
+    # by clamd's user), and clamd listens on nothing else (no TCP).
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        sed -i -e 's|^LocalSocket .*|LocalSocket /run/clamav/clamd.sock|' -e 's|^TCPSocket |#TCPSocket |'
+        /etc/clamav/clamd.conf && chown clamav:clamav /run/clamav && exec /init
+    env: { CLAMAV_NO_FRESHCLAMD: "true", CLAMAV_NO_MILTERD: "true" }
+    volumes:
+      - "{{ clamav_dir }}/db:/var/lib/clamav"
+      - "{{ clamav_socket_dir }}:/run/clamav"
+    security_opts: ["no-new-privileges:true"]
+    memory: 2g
+
+- name: Clamd socket ready
+  ansible.builtin.wait_for:
+    path: "{{ clamav_socket_dir }}/clamd.sock"
+    timeout: 180

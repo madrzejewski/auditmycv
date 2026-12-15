@@ -1,0 +1,84 @@
+- name: Base packages
+  ansible.builtin.apt:
+    name: [ca-certificates, curl, gnupg, nftables, unattended-upgrades, chrony, python3-docker]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Names this host must reach at another address than public DNS gives
+# (e.g. the registry, straight on the LAN). Docker's pulls use them too.
+- name: Local name overrides (/etc/hosts)
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} atscan host overrides"
+    block: |
+      {% for name, ip in etc_hosts_overrides.items() %}
+      {{ ip }} {{ name }}
+      {% endfor %}
+    state: "{{ 'present' if etc_hosts_overrides else 'absent' }}"
+
+- name: Automatic security updates
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
+
+- name: SSH access (admin account, root login)
+  ansible.builtin.include_tasks: ssh.yml
+
+- name: Kernel hardening
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-atscan.conf
+  loop: "{{ sysctl_settings | dict2items }}"
+  vars:
+    sysctl_settings:
+      kernel.kptr_restrict: 2
+      kernel.dmesg_restrict: 1
+      kernel.unprivileged_bpf_disabled: 1
+      net.core.bpf_jit_harden: 2
+      kernel.yama.ptrace_scope: 2
+      fs.protected_symlinks: 1
+      fs.protected_hardlinks: 1
+      fs.suid_dumpable: 0
+
+- name: Firewall rules directory
+  ansible.builtin.file:
+    path: /etc/nftables.d
+    state: directory
+    mode: "0700"
+
+# Our own nftables table only: Docker manages its own rules, and a
+# "flush ruleset" would wipe them.
+- name: Firewall rules
+  ansible.builtin.template:
+    src: nftables-atscan.nft.j2
+    dest: /etc/nftables.d/atscan.nft
+    mode: "0600"
+  notify: Reload firewall
+
+- name: Firewall service file
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/atscan-firewall.service
+    content: |
+      [Unit]
+      Description=AuditMyCV host firewall (table inet atscan)
+      After=network-pre.target
+      Before=network.target docker.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/nftables.d/atscan.nft
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  notify: Reload firewall
+
+- name: Firewall enabled
+  ansible.builtin.systemd_service:
+    name: atscan-firewall
+    enabled: true
+    daemon_reload: true

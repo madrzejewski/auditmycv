@@ -1,0 +1,54 @@
+---
+import Base from "../layouts/Base.astro";
+import Icon from "../components/Icon.astro";
+import PageIntro from "../components/PageIntro.astro";
+import { breadcrumbs, graph, organization, person, webPage } from "../lib/seo";
+import { author, donateUrl, repoUrl } from "../lib/site";
+import { path, siteDict, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const d = siteDict(lang);
+const a = d.about;
+const site = Astro.site!;
+const schema = graph(
+  organization(site),
+  person(site),
+  webPage(site, new URL(path("about", lang), site), lang, a.title, a.description, "AboutPage"),
+  breadcrumbs(site, lang, [{ key: "about", name: d.nav.about }]),
+);
+---
+
+<Base lang={lang} route="about" title={a.title} description={a.description} schema={schema}>
+  <PageIntro eyebrow={a.eyebrow} title={a.heading} lead={a.lead} />
+  <div class="grid items-start gap-4 lg:grid-cols-2">
+    <section class="flex flex-col gap-3 rounded-xl bg-ink p-6 text-white" aria-labelledby="article-title">
+      <p class="text-micro text-accent uppercase">LaTeX · moderncv</p>
+      <h2 id="article-title" class="text-h3">{a.articleTitle}</h2>
+      <p class="text-proof">{a.articleText}</p>
+      <a class="btn self-start" href={author.article[lang]}>{a.articleLink}<Icon name="arrow" /></a>
+    </section>
+    <section class="card flex flex-col gap-3 p-6" aria-labelledby="author-title">
+      <h2 id="author-title" class="text-h3 text-ink">{a.authorTitle}</h2>
+      <p class="text-body text-muted">{a.authorText}</p>
+      <a class="link self-start" href={author.url}>{a.authorLink}</a>
+    </section>
+    <section class="card flex flex-col gap-3 p-6" aria-labelledby="open-title">
+      <h2 id="open-title" class="text-h3 text-ink">{a.openTitle}</h2>
+      <p class="text-body text-muted">{a.openText}</p>
+      {repoUrl && <a class="link self-start" href={repoUrl}>{a.sourceLink}</a>}
+      <a class="link self-start" href={path("method", lang)}>{d.nav.method}</a>
+    </section>
+    {
+      donateUrl && (
+        <section class="flex flex-col gap-3 rounded-xl bg-info-bg p-6" aria-labelledby="donate-title">
+          <h2 id="donate-title" class="text-h3 text-ink">{a.donateTitle}</h2>
+          <p class="text-body text-ink">{a.donateText}</p>
+          <a class="btn self-start" href={donateUrl}>{d.nav.donate}<Icon name="arrow" /></a>
+        </section>
+      )
+    }
+  </div>
+</Base>

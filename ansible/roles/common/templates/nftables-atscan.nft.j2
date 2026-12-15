@@ -1,0 +1,32 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (role common). Inbound policy for this host; Docker's
+# own tables are left alone.
+{# One rule per address family: IPv4 sources with "ip saddr", IPv6 with "ip6 saddr". #}
+{% macro allow(sources, match) -%}
+{% set v4 = sources | reject('search', ':') | list %}
+{% set v6 = sources | select('search', ':') | list %}
+{% if v4 %}
+    ip saddr { {{ v4 | join(', ') }} } {{ match }} accept
+{% endif %}
+{% if v6 %}
+    ip6 saddr { {{ v6 | join(', ') }} } {{ match }} accept
+{% endif %}
+{%- endmacro %}
+table inet atscan
+delete table inet atscan
+table inet atscan {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif "lo" accept
+    meta l4proto { icmp, ipv6-icmp } accept
+    # Containers talking to the host (Docker bridges).
+    iifname "docker0" accept
+    iifname "br-*" accept
+{{ allow(admin_cidrs, 'tcp dport ' ~ ssh_port) }}
+{% for rule in firewall_allow %}
+{{ allow(rule.from, (rule.proto | default('tcp')) ~ ' dport ' ~ rule.port) }}
+{% endfor %}
+  }
+}

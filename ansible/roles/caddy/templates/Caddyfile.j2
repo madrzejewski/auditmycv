@@ -1,0 +1,40 @@
+# Managed by Ansible (role caddy).
+{
+{% if caddy_trusted_proxies %}
+	# Behind another reverse proxy that terminates TLS (caddy_trusted_proxies):
+	# plain HTTP, no certificate here.
+	auto_https off
+	servers {
+		trusted_proxies static {{ caddy_trusted_proxies | join(' ') }}
+		trusted_proxies_strict
+	}
+{% else %}
+	email {{ acme_email }}
+{% endif %}
+}
+
+{{ ':80' if caddy_trusted_proxies else atscan_domain }} {
+	encode zstd gzip
+	header -Server
+	request_body {
+		max_size {{ (atscan_max_upload_bytes | int) + 2097152 }}
+	}
+
+	# Runner API: only from the runners' addresses.
+	@runner path /runner/*
+	handle @runner {
+		@outsider not remote_ip {{ runner_cidrs | join(' ') }}
+		respond @outsider 403
+		reverse_proxy atscan-api:8080
+	}
+
+	# Everything else: the website container (static pages; it proxies
+	# /api, /r and the shares' sitemap to the API itself).
+	handle {
+		reverse_proxy atscan-web:8080
+	}
+}
+{% for site in caddy_extra_sites %}
+
+{{ site }}
+{% endfor %}

@@ -1,0 +1,14 @@
+# Host metrics (CPU, memory, disks, network) on :9100. Host network: the
+# port is behind the host firewall (only monitoring_cidrs, role common).
+- name: Node exporter container
+  community.docker.docker_container:
+    name: atscan-node-exporter
+    image: "{{ node_exporter_image }}"
+    restart_policy: unless-stopped
+    network_mode: host
+    pid_mode: host
+    command: ["--path.rootfs=/host", "--web.listen-address=:9100", "--collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($|/)"]
+    volumes: ["/:/host:ro,rslave"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]

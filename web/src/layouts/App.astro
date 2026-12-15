@@ -1,0 +1,21 @@
+---
+// Pages with personal data (reports, account…): never indexed, rendered by a
+// React island from the API. The static shell keeps the header and footer.
+import Base from "./Base.astro";
+import Impersonation from "../islands/Impersonation";
+import { siteDict, type Lang, type RouteKey } from "../i18n";
+
+interface Props {
+  lang: Lang;
+  route: RouteKey;
+  title: string;
+}
+const { lang, route, title } = Astro.props;
+const d = siteDict(lang);
+---
+
+<Base lang={lang} route={route} title={title} description={d.home.description} noindex>
+  <Impersonation lang={lang} client:only="react" />
+  <slot />
+  <noscript><p class="py-9 text-body text-muted">{d.app.noscript}</p></noscript>
+</Base>

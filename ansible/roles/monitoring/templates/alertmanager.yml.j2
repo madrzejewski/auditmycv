@@ -1,0 +1,39 @@
+# Managed by Ansible (role monitoring).
+{% if alert_email_to | length > 0 %}
+global:
+  smtp_smarthost: "{{ alert_smtp_host }}:{{ alert_smtp_port }}"
+  smtp_from: "{{ alert_smtp_from }}"
+  smtp_auth_username: "{{ alert_smtp_username }}"
+  smtp_auth_password: "{{ alertmanager_smtp_password | default('') }}"
+  smtp_require_tls: true
+{% endif %}
+
+route:
+  receiver: ops
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Informational alerts (an infected upload, a discarded job): once a day.
+    - matchers: ['severity="info"']
+      receiver: ops
+      repeat_interval: 24h
+
+inhibit_rules:
+  # Nothing to analyze without runners: the queue alerts would only repeat it.
+  - source_matchers: ['alertname="AtscanNoRunnerOnline"']
+    target_matchers: ['alertname=~"AtscanQueueWaiting|AtscanStuckRuns"']
+
+receivers:
+  - name: ops
+{% if alert_email_to | length > 0 %}
+    email_configs:
+      - to: "{{ alert_email_to }}"
+        send_resolved: true
+{% endif %}
+{% if alert_webhook_url | length > 0 %}
+    webhook_configs:
+      - url: "{{ alert_webhook_url }}"
+        send_resolved: true
+{% endif %}

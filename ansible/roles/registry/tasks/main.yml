@@ -1,0 +1,46 @@
+- name: Htpasswd tool
+  ansible.builtin.apt:
+    name: apache2-utils
+    state: present
+
+- name: Registry directories
+  ansible.builtin.file:
+    path: "{{ registry_dir }}/{{ item }}"
+    state: directory
+    mode: "0750"
+  loop: ["", data, auth]
+
+- name: Accounts (bcrypt)
+  ansible.builtin.command:
+    argv: [htpasswd, -Bb, "{{ registry_dir }}/auth/htpasswd", "{{ item.name }}", "{{ item.password }}"]
+  loop: "{{ registry_users }}"
+  no_log: true
+  changed_when: true
+
+- name: Registry container (behind Caddy, never published directly)
+  community.docker.docker_container:
+    name: atscan-registry
+    image: "{{ registry_image }}"
+    restart_policy: unless-stopped
+    networks: [{ name: atscan }]
+    env:
+      REGISTRY_AUTH: htpasswd
+      REGISTRY_AUTH_HTPASSWD_REALM: atscan
+      REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    volumes:
+      - "{{ registry_dir }}/data:/var/lib/registry"
+      - "{{ registry_dir }}/auth:/auth:ro"
+    security_opts: ["no-new-privileges:true"]
+
+- name: Caddy site for the registry
+  ansible.builtin.set_fact:
+    caddy_extra_sites: "{{ caddy_extra_sites | default([]) + [registry_site] }}"
+  vars:
+    registry_site: |
+      {{ registry_domain }} {
+      	request_body {
+      		max_size 2GB
+      	}
+      	reverse_proxy atscan-registry:5000
+      }

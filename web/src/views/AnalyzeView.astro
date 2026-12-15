@@ -1,0 +1,38 @@
+---
+import Base from "../layouts/Base.astro";
+import PageIntro from "../components/PageIntro.astro";
+import UploadFlow from "../islands/UploadFlow";
+import { breadcrumbs, graph, organization, webApplication, webPage } from "../lib/seo";
+import { path, siteDict, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const d = siteDict(lang);
+const a = d.analyze;
+const site = Astro.site!;
+const schema = graph(
+  organization(site),
+  webApplication(site, lang),
+  webPage(site, new URL(path("analyze", lang), site), lang, a.title, a.description),
+  breadcrumbs(site, lang, [{ key: "analyze", name: d.nav.analyze }]),
+);
+---
+
+<Base lang={lang} route="analyze" title={a.title} description={a.description} schema={schema}>
+  <PageIntro eyebrow={a.eyebrow} title={a.heading} lead={a.lead} />
+  <div class="grid items-start gap-7 lg:grid-cols-[1.5fr_1fr]">
+    <UploadFlow lang={lang} client:load />
+    <aside class="rounded-xl bg-info-bg p-5" aria-labelledby="before-title">
+      <h2 id="before-title" class="text-h3 text-ink">{a.beforeTitle}</h2>
+      <ul class="mt-3 flex flex-col gap-3">
+        {a.before.map((b) => <li class="text-body text-ink">{b}</li>)}
+      </ul>
+    </aside>
+  </div>
+  <div class="mt-10 flex flex-col gap-2.5">
+    <p class="text-small text-muted">{a.reminder}</p>
+    <a class="link self-start" href={path("privacy", lang)}>{d.nav.privacy}</a>
+  </div>
+</Base>

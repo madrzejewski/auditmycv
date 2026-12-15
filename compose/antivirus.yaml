@@ -1,0 +1,41 @@
+# Optional antivirus, as in SaaS: docker compose --profile antivirus up,
+# with CLAMAV_ADDR=unix:///run/clamav/clamd.sock (runner) and
+# ANTIVIRUS_REQUIRED=true (API) in .env.
+#
+# clamd parses the uploaded (possibly hostile) files: it gets no network.
+# freshclam, which downloads the signatures, does not see any file. They
+# share the signature volume; the runner reaches clamd through its socket.
+# clamd needs about 1.5 GB of memory with the full signature set.
+services:
+  freshclam:
+    profiles: [antivirus]
+    image: docker.io/clamav/clamav:1.4
+    environment:
+      CLAMAV_NO_CLAMD: "true"
+    volumes: [clamav_db:/var/lib/clamav]
+    restart: unless-stopped
+
+  clamd:
+    profiles: [antivirus]
+    image: docker.io/clamav/clamav:1.4
+    network_mode: none
+    # Before the image's init: the socket goes to the shared directory (owned
+    # by clamd's user), and clamd listens on nothing else (no TCP).
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        sed -i -e 's|^LocalSocket .*|LocalSocket /run/clamav/clamd.sock|' -e 's|^TCPSocket |#TCPSocket |'
+        /etc/clamav/clamd.conf && chown clamav:clamav /run/clamav && exec /init
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+      CLAMAV_NO_MILTERD: "true"
+    volumes:
+      - clamav_db:/var/lib/clamav
+      - clamav_socket:/run/clamav
+    # Until freshclam has fetched the first signatures, clamd exits: restart.
+    restart: unless-stopped
+
+volumes:
+  clamav_db:
+  clamav_socket:

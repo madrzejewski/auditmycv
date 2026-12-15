@@ -1,0 +1,9 @@
+# The sandbox runtimes follow the host's role, not the play: a host that is
+# also a runner keeps them whichever play (control, monitoring...) runs the
+# docker role, otherwise the last play would write daemon.json without them.
+# gVisor (runsc): a user-space kernel between sandboxes and the host kernel.
+docker_gvisor: "{{ 'runners' in group_names and runner_driver | default('kata') == 'gvisor' }}"
+# Kata Containers: each container started with --runtime kata runs in its
+# own micro-VM (role kata installs it; KVM required).
+docker_kata: "{{ 'runners' in group_names and runner_driver | default('kata') == 'kata' }}"
+kata_hypervisor: clh

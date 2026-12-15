@@ -1,0 +1,11 @@
+# Monitoring: Prometheus (metrics of the API, worker, runners and hosts,
+# alert rules), Alertmanager (email / webhook), Grafana (dashboard), and
+# blackbox probes of the public site.
+#   ansible-playbook playbooks/monitoring.yml --ask-vault-pass
+- name: Monitoring
+  hosts: monitoring
+  roles:
+    - role: common
+    - role: docker
+    - role: node_exporter
+    - role: monitoring

@@ -1,0 +1,60 @@
+# Day-to-day operations, through the API's admin commands.
+#   ansible-playbook playbooks/ops.yml -t status
+#   ansible-playbook playbooks/ops.yml -t health   containers' health and the public /status
+#   ansible-playbook playbooks/ops.yml -t disable -e runner=atscan-runner-2
+#   ansible-playbook playbooks/ops.yml -t retire  -e engine_version=1.0.0
+- name: Operations
+  hosts: control[0]
+  gather_facts: false
+  tasks:
+    - name: Runners and queue
+      ansible.builtin.shell: docker exec atscan-api /api runners list && docker exec atscan-api /api queue
+      register: status
+      changed_when: false
+      tags: [status, never]
+
+    - name: Show status
+      ansible.builtin.debug:
+        var: status.stdout_lines
+      tags: [status, never]
+
+    - name: Containers' health checks (control host)
+      ansible.builtin.command: docker ps --filter name=atscan- --format '{{ '{{' }}.Names{{ '}}' }} {{ '{{' }}.Status{{ '}}' }}'
+      register: containers
+      changed_when: false
+      tags: [health, never]
+
+    - name: Public status (what external monitors see)
+      ansible.builtin.uri:
+        url: "{{ atscan_public_url }}/status.json"
+        status_code: [200, 503]
+      register: public_status
+      delegate_to: localhost
+      become: false
+      tags: [health, never]
+
+    - name: Show health
+      ansible.builtin.debug:
+        msg:
+          containers: "{{ containers.stdout_lines }}"
+          status: "{{ public_status.json.status }}"
+          components: "{{ public_status.json.components | items2dict(key_name='name', value_name='status') }}"
+      tags: [health, never]
+
+    - name: Disable a runner (it can no longer pull jobs)
+      ansible.builtin.command:
+        argv: [docker, exec, atscan-api, /api, runners, disable, "{{ runner }}"]
+      changed_when: true
+      tags: [disable, never]
+
+    - name: Re-enable a runner
+      ansible.builtin.command:
+        argv: [docker, exec, atscan-api, /api, runners, enable, "{{ runner }}"]
+      changed_when: true
+      tags: [enable, never]
+
+    - name: Retire an engine version (no new analyses with it)
+      ansible.builtin.command:
+        argv: [docker, exec, atscan-api, /api, engine, retire, "{{ engine_version }}"]
+      changed_when: true
+      tags: [retire, never]

@@ -1,0 +1,11 @@
+# Everything: control plane first (the runners register against it), then
+# the runner fleet, rolling, then monitoring.
+#   ansible-playbook playbooks/site.yml --ask-vault-pass
+- name: Control plane
+  ansible.builtin.import_playbook: control.yml
+
+- name: Runner fleet
+  ansible.builtin.import_playbook: runners.yml
+
+- name: Monitoring
+  ansible.builtin.import_playbook: monitoring.yml

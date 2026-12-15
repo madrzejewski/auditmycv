@@ -1,0 +1,50 @@
+- name: Data and backup directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: ["{{ postgres_data_dir }}", "{{ postgres_backup_dir }}"]
+
+- name: AuditMyCV network
+  community.docker.docker_network:
+    name: atscan
+    ipam_config:
+      - subnet: 172.30.0.0/24
+
+# Not published on any host port: only containers of the atscan network
+# (API, worker) reach it.
+- name: PostgreSQL container
+  community.docker.docker_container:
+    name: atscan-postgres
+    image: "{{ postgres_image }}"
+    restart_policy: unless-stopped
+    networks: [{ name: atscan }]
+    env:
+      POSTGRES_USER: atscan
+      POSTGRES_DB: atscan
+      POSTGRES_PASSWORD: "{{ postgres_password }}"
+    volumes: ["{{ postgres_data_dir }}:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "atscan"]
+      interval: 10s
+    security_opts: ["no-new-privileges:true"]
+
+- name: Backup script
+  ansible.builtin.copy:
+    dest: /usr/local/sbin/atscan-pg-backup
+    mode: "0750"
+    content: |
+      #!/bin/sh
+      # Nightly custom-format dump of the AuditMyCV database, old dumps pruned.
+      set -eu
+      docker exec atscan-postgres pg_dump -U atscan -Fc atscan > {{ postgres_backup_dir }}/atscan-$(date +%F).dump
+      find {{ postgres_backup_dir }} -name 'atscan-*.dump' -mtime +{{ postgres_backup_keep_days }} -delete
+
+- name: Backups every night
+  ansible.builtin.cron:
+    name: atscan-pg-backup
+    cron_file: atscan-pg-backup
+    user: root
+    minute: "15"
+    hour: "3"
+    job: /usr/local/sbin/atscan-pg-backup

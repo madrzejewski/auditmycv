@@ -1,0 +1,18 @@
+# Build context of the images (Dockerfile, analyzer/Dockerfile): only backend/,
+# analyzer/ and openresume-adapter/ are needed. web/ has its own context.
+.env
+.env.*
+.git/
+.devcontainer/
+.vscode/
+.gitea/
+web/
+ansible/
+tests/
+docs/
+monitoring/
+compose/
+openresume-adapter/out/
+**/__pycache__/
+**/*_test.go
+analyzer/test_rules.py

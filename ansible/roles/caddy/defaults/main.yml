@@ -1,0 +1,11 @@
+caddy_image: docker.io/library/caddy:2
+caddy_dir: /srv/atscan/caddy
+# Caddy runs as this uid (no user of the host), owner of its data directories.
+caddy_uid: 65532
+# Extra sites (e.g. the registry), as raw Caddyfile blocks.
+caddy_extra_sites: []
+# Behind another reverse proxy that terminates TLS (Nginx Proxy Manager,
+# Cloudflare...): the addresses it connects from. Caddy then serves plain HTTP
+# on port 80, gets no certificate, and the API believes X-Forwarded-For from
+# these addresses only. Empty: Caddy is the edge (automatic HTTPS).
+caddy_trusted_proxies: []

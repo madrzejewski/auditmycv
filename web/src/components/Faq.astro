@@ -1,0 +1,27 @@
+---
+// Questions and answers as native disclosure widgets (keyboard and screen
+// reader support for free). The page adds the matching FAQPage JSON-LD.
+interface Props {
+  title: string;
+  items: { q: string; a: string }[];
+}
+const { title, items } = Astro.props;
+const id = "faq-" + title.length;
+---
+
+<section class="border-t border-line py-10" aria-labelledby={id}>
+  <h2 id={id} class="title-section">{title}</h2>
+  <div class="mt-4 max-w-[52rem] divide-y divide-line">
+    {
+      items.map((i) => (
+        <details class="group py-4">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md text-proof text-ink [&::-webkit-details-marker]:hidden">
+            {i.q}
+            <span aria-hidden="true" class="text-h3 text-brand transition-transform group-open:rotate-45">+</span>
+          </summary>
+          <p class="mt-3 text-body text-muted">{i.a}</p>
+        </details>
+      ))
+    }
+  </div>
+</section>

@@ -1,0 +1,23 @@
+# Monitoring: Prometheus (30 days), Alertmanager, Grafana, blackbox probes of
+# the public site. The dashboards and alert rules come from atscan/monitoring/.
+prometheus_retention: 30d
+
+# Grafana behind Caddy, only from admin_cidrs (when this host is a control
+# host); otherwise through an SSH tunnel to 127.0.0.1:3000.
+grafana_domain: "grafana.{{ atscan_domain }}"
+
+# Where alerts go. Email (uses the SMTP settings below) and/or a webhook
+# (ntfy, Slack-compatible, Matrix bridge, PagerDuty...).
+alert_email_to: ""                  # ops@example.com
+alert_smtp_host: "{{ smtp_host | default('') }}"
+alert_smtp_port: "{{ smtp_port | default(587) }}"
+alert_smtp_username: "{{ smtp_username | default('') }}"
+alert_smtp_from: "alerts@{{ atscan_domain }}"
+alert_webhook_url: ""               # https://ntfy.example.com/atscan-alerts
+
+# Public URLs probed from here (status code and content), like an external
+# uptime monitor would.
+blackbox_targets:
+  - "{{ atscan_public_url }}/healthz"
+  - "{{ atscan_public_url }}/status.json"
+  - "{{ atscan_public_url }}/"

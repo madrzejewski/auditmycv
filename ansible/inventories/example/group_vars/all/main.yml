@@ -1,0 +1,48 @@
+# --- versions: what gets deployed ---------------------------------------------
+# Application images (api, worker, runner) share one version. Bump it, then
+# run playbooks/site.yml: the control plane is recreated, runners roll.
+atscan_version: "1.0.0"
+# Analysis engine versions kept on every runner (old ones for running jobs and
+# comparisons, the newest is what new analyses use). Publish a new one with
+# playbooks/release-engine.yml.
+atscan_engines:
+  - "2.2.1"
+
+# --- images -----------------------------------------------------------------------
+registry_host: registry.example.com          # a Gitea/Forgejo, GHCR or self-hosted registry
+registry_namespace: atscan
+registry_image_prefix: "{{ registry_host }}/{{ registry_namespace }}"
+registry_username: deploy                     # read-only pull account on runners
+# registry_password: in vault.yml
+
+# --- public site -------------------------------------------------------------------------
+atscan_domain: atscan.example.com
+atscan_public_url: "https://{{ atscan_domain }}"
+acme_email: ops@example.com
+
+# --- network -----------------------------------------------------------------------------
+# Who may SSH in (your office / VPN / bastion).
+admin_cidrs:
+  - 198.51.100.0/24
+# The addresses allowed on /runner/* at the proxy: each runner's runner_source
+# (group_vars/runners.yml: its ansible_host, unless it comes through a VPN).
+runner_cidrs: "{{ groups['runners'] | map('extract', hostvars, 'runner_source') | flatten | map('regex_replace', '^([^/]+)$', '\\g<1>/32') | list }}"
+
+# Who may reach the exporters (node_exporter :9100, runner metrics :9103):
+# the monitoring hosts. Never 0.0.0.0/0. Metrics travel in clear text: with a
+# private network or a VPN between the hosts, set metrics_address (per host,
+# the address Prometheus scrapes) and list the monitoring hosts' private
+# addresses here.
+monitoring_cidrs: "{{ groups['monitoring'] | map('extract', hostvars, 'ansible_host') | map('regex_replace', '$', '/32') | list }}"
+
+# --- limits -----------------------------------------------------------------------------
+atscan_max_upload_bytes: 5242880
+atscan_max_pages: 10
+atscan_max_chars: 60000
+atscan_max_job_chars: 15000
+atscan_retention: 168h
+
+# --- antivirus ------------------------------------------------------------------------
+# ClamAV on every runner scans each PDF before the sandbox; the API gives no
+# job to a runner whose antivirus is missing or down.
+atscan_antivirus: true

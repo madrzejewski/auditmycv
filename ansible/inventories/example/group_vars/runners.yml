@@ -1,0 +1,29 @@
+# Sandbox of each PDF:
+#   kata         each sandbox container in its own micro-VM (Kata Containers,
+#                Cloud Hypervisor). KVM required: bare metal or nested
+#                virtualization. The SaaS default.
+#   gvisor       the same container under gVisor (a user-space kernel), no KVM needed
+runner_driver: kata
+# Parallel sandboxes per VM: about one per vCPU, each sandbox gets 512 MB
+# (plus the micro-VM's own overhead with Kata). ClamAV takes about 1.5 GB.
+runner_slots: "{{ [1, (ansible_processor_vcpus | default(2)) - 1] | max }}"
+runner_sandbox_memory_mb: 512
+runner_sandbox_timeout: 60s
+# Engines this group runs (default: all published ones).
+runner_engines: "{{ atscan_engines }}"
+# Free-form labels, shown in `api runners list`.
+runner_labels: "zone={{ runner_zone | default('default') }},driver={{ runner_driver }}"
+
+# Kata Containers release: the role pins kata_version and its kata_sha256
+# (https://github.com/kata-containers/kata-containers/releases); set both
+# here only to change version.
+
+# Where this runner's requests come from, as the control plane sees them (an IP,
+# a CIDR or a list of them): the only addresses allowed on /runner/*. Default: ansible_host.
+# A runner at home, through WireGuard: its tunnel address (host_vars). See
+# docs/INFRA.md, "A runner at home".
+runner_source: "{{ ansible_host }}"
+# The control plane's address inside a VPN (WireGuard): when set, the runner
+# reaches atscan_domain at this address, through the tunnel (same TLS
+# certificate). Empty: through the Internet.
+runner_api_ip: ""

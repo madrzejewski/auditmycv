@@ -1,0 +1,59 @@
+---
+import Logo from "./Logo.astro";
+import { path, siteDict, type Lang, type RouteKey } from "../i18n";
+import { author, donateUrl, repoUrl } from "../lib/site";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const d = siteDict(lang).nav;
+type Link = { label: string; href: string; accent?: boolean };
+const page = (key: RouteKey, label: string): Link => ({ label, href: path(key, lang) });
+// Links in short columns: they wrap as whole groups instead of leaving one
+// link alone on a line, whatever the width.
+const groups: { title: string; links: Link[] }[] = [
+  {
+    title: d.groupService,
+    links: [page("method", d.method), page("sample", d.sample), page("trends", d.trends), page("status", d.status)],
+  },
+  {
+    title: d.groupProject,
+    links: [
+      page("about", d.about),
+      ...(repoUrl ? [{ label: d.github, href: repoUrl }] : []),
+      ...(donateUrl ? [{ label: d.donate, href: donateUrl, accent: true }] : []),
+    ],
+  },
+  { title: d.groupLegal, links: [page("privacy", d.privacy), page("terms", d.terms)] },
+];
+---
+
+<footer class="container-page">
+  <div class="grid gap-8 border-t border-line py-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-12">
+    <div class="flex max-w-sm flex-col gap-2">
+      <a href={path("home", lang)} aria-label={siteDict(lang).meta.homeLabel} class="self-start rounded-md"><Logo /></a>
+      <p class="text-small text-muted">
+        {d.rights} {d.by} <a class="text-small text-ink underline underline-offset-[0.18em] hover:text-brand" href={author.url}>{author.name}</a>.
+      </p>
+    </div>
+    <nav aria-label={d.footer} class="grid grid-cols-2 gap-x-6 gap-y-7 sm:grid-cols-3">
+      {
+        groups.map((g) => (
+          <div class="flex min-w-0 flex-col gap-3">
+            <p class="text-small font-semibold text-muted">{g.title}</p>
+            <ul class="flex flex-col gap-2.5">
+              {g.links.map((l) => (
+                <li>
+                  <a class:list={["nav-link", l.accent && "text-brand underline"]} href={l.href}>
+                    {l.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </nav>
+  </div>
+</footer>

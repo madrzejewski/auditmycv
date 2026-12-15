@@ -1,0 +1,28 @@
+runner_image: "{{ registry_image_prefix }}/atscan-runner:{{ atscan_version }}"
+runner_engine_image: "{{ registry_image_prefix }}/atscan-analyzer"
+runner_dir: /etc/atscan-runner
+# The runner and its Docker guard run as this uid (no user of the host).
+runner_uid: 65532
+# dockerguard's socket, shared with the runner only.
+runner_guard_dir: /srv/atscan/docker-guard
+# Where the runner calls the API. A runner on the control host itself, behind
+# another proxy (caddy_trusted_proxies), uses Caddy's plain HTTP port:
+# http://127.0.0.1.
+runner_api_url: "{{ atscan_public_url }}"
+# The control plane's address inside a VPN: atscan_domain resolves to it in the
+# runner container, so the runner talks to the API through the tunnel.
+runner_api_ip: ""
+runner_hosts: "{{ {atscan_domain: runner_api_ip} if runner_api_ip else {} }}"
+runner_name: "{{ inventory_hostname }}"
+runner_poll: 3s
+# kata (each sandbox container in its own micro-VM, needs KVM) or gvisor
+runner_driver: kata
+runner_runtime: "{{ 'kata' if runner_driver == 'kata' else 'runsc' }}"
+# /metrics and /healthz of the runner (host network, behind the firewall)
+runner_metrics_port: 9103
+runner_slots: 2
+runner_sandbox_memory_mb: 512
+runner_sandbox_timeout: 60s
+runner_engines: "{{ atscan_engines }}"
+runner_labels: "driver={{ runner_driver }}"
+clamav_socket_dir: /srv/atscan/clamav/socket

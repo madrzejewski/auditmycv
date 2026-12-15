@@ -1,0 +1,12 @@
+# The analysis fleet. Rolling: a slice of runners at a time; each one drains
+# (finishes its jobs) before being replaced, so a deploy loses no analysis.
+#   ansible-playbook playbooks/runners.yml                    all runners
+#   ansible-playbook playbooks/runners.yml -l atscan-runner-3 add one VM
+- name: Runners
+  hosts: runners
+  serial: "{{ runner_serial | default('25%') }}"
+  roles:
+    - role: common
+    - role: docker  # Kata or gVisor: from runner_driver (role defaults)
+    - role: node_exporter
+    - role: atscan_runner

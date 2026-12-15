@@ -1,0 +1,76 @@
+---
+// Pages with personal data: one static shell per page, content from the API.
+// The islands render in the browser only (client:only): they depend on the
+// session and on the URL, and these pages are not indexed.
+import App from "../layouts/App.astro";
+import Account from "../islands/Account";
+import Admin from "../islands/Admin";
+import Dashboard from "../islands/Dashboard";
+import MagicLink from "../islands/MagicLink";
+import Projects from "../islands/Projects";
+import ProjectTimeline from "../islands/ProjectTimeline";
+import ReportPage from "../islands/ReportPage";
+import { siteDict, type Lang } from "../i18n";
+import { appDict } from "../i18n/app";
+
+interface Props {
+  lang: Lang;
+  route: "reports" | "report" | "projects" | "project" | "account" | "signInLink" | "admin";
+}
+const { lang, route } = Astro.props;
+const a = siteDict(lang).app;
+const loading = appDict(lang).common.loading;
+const titles = { reports: a.reports, report: a.report, projects: a.projects, project: a.project, account: a.account, signInLink: a.link, admin: a.admin };
+---
+
+<App lang={lang} route={route} title={titles[route]}>
+  {
+    route === "reports" && (
+      <Dashboard lang={lang} {...a.reportsIntro} client:only="react">
+        <p slot="fallback" class="py-9 text-body text-muted">{loading}</p>
+      </Dashboard>
+    )
+  }
+  {
+    route === "report" && (
+      <ReportPage lang={lang} client:only="react">
+        <p slot="fallback" class="py-9 text-body text-muted">{loading}</p>
+      </ReportPage>
+    )
+  }
+  {
+    route === "projects" && (
+      <Projects lang={lang} client:only="react">
+        <p slot="fallback" class="py-9 text-body text-muted">{loading}</p>
+      </Projects>
+    )
+  }
+  {
+    route === "project" && (
+      <ProjectTimeline lang={lang} client:only="react">
+        <p slot="fallback" class="py-9 text-body text-muted">{loading}</p>
+      </ProjectTimeline>
+    )
+  }
+  {
+    route === "account" && (
+      <Account lang={lang} {...a.accountIntro} client:only="react">
+        <p slot="fallback" class="py-9 text-body text-muted">{loading}</p>
+      </Account>
+    )
+  }
+  {
+    route === "admin" && (
+      <Admin lang={lang} client:only="react">
+        <p slot="fallback" class="py-9 text-body text-muted">{loading}</p>
+      </Admin>
+    )
+  }
+  {
+    route === "signInLink" && (
+      <MagicLink lang={lang} client:only="react">
+        <p slot="fallback" class="py-9 text-body text-muted">{loading}</p>
+      </MagicLink>
+    )
+  }
+</App>

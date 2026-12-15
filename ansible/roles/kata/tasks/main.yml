@@ -1,0 +1,95 @@
+# Kata Containers: Docker starts each sandbox container inside its own
+# lightweight VM (its own guest kernel), through containerd's shim API.
+# A PDF parser escaping its container lands in a throwaway VM, not on the
+# runner's kernel.
+- name: KVM is available
+  ansible.builtin.stat:
+    path: /dev/kvm
+  register: kata_kvm
+
+- name: Refuse hosts without KVM
+  ansible.builtin.assert:
+    that: kata_kvm.stat.exists
+    fail_msg: "/dev/kvm missing: use bare metal or nested virtualization, or runner_driver: gvisor"
+
+- name: Release checksum is set
+  ansible.builtin.assert:
+    that: kata_sha256 | length == 64
+    fail_msg: "set kata_sha256 (SHA-256 of kata-static-{{ kata_version }}-{{ kata_arch }}.tar.zst)"
+
+- name: Packages (unpacking)
+  ansible.builtin.apt:
+    name: [zstd]
+    state: present
+
+- name: Download the static release (checked)
+  ansible.builtin.get_url:
+    url: "https://github.com/kata-containers/kata-containers/releases/download/{{ kata_version }}/kata-static-{{ kata_version }}-{{ kata_arch }}.tar.zst"
+    checksum: "sha256:{{ kata_sha256 }}"
+    dest: "/var/cache/kata-static-{{ kata_version }}.tar.zst"
+    mode: "0644"
+
+- name: Installed version
+  ansible.builtin.slurp:
+    src: /opt/kata/.atscan-version
+  register: kata_installed
+  failed_when: false
+
+# Another version: start from an empty /opt/kata (no stale files).
+- name: Previous version removed
+  ansible.builtin.file:
+    path: /opt/kata
+    state: absent
+  when: (kata_installed.content | default('') | b64decode | trim) != kata_version
+
+- name: Unpack under /opt/kata
+  ansible.builtin.command:
+    argv: [tar, --zstd, -xf, "/var/cache/kata-static-{{ kata_version }}.tar.zst", -C, /]
+  when: (kata_installed.content | default('') | b64decode | trim) != kata_version
+  changed_when: true
+
+- name: Downloads of other versions
+  ansible.builtin.find:
+    paths: /var/cache
+    patterns: "kata-static-*"
+    excludes: "kata-static-{{ kata_version }}.tar.zst"
+  register: kata_old_downloads
+
+- name: Remove downloads of other versions
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ kata_old_downloads.files }}"
+  loop_control: { label: "{{ item.path }}" }
+
+- name: Remember the installed version
+  ansible.builtin.copy:
+    dest: /opt/kata/.atscan-version
+    content: "{{ kata_version }}\n"
+    mode: "0644"
+
+# containerd finds the shim of runtime "io.containerd.kata-clh.v2" as
+# containerd-shim-kata-clh-v2 on PATH: a wrapper selecting the hypervisor's
+# configuration (what kata-deploy does).
+- name: Shim for the chosen hypervisor
+  ansible.builtin.copy:
+    dest: "/usr/local/bin/containerd-shim-kata-{{ kata_hypervisor }}-v2"
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      KATA_CONF_FILE=/opt/kata/share/defaults/kata-containers/configuration-{{ kata_hypervisor }}.toml \
+        exec /opt/kata/bin/containerd-shim-kata-v2 "$@"
+
+- name: The kata-runtime command on PATH, for diagnostics
+  ansible.builtin.file:
+    src: /opt/kata/bin/kata-runtime
+    dest: /usr/local/bin/kata-runtime
+    state: link
+
+- name: Host can run Kata
+  ansible.builtin.command:
+    argv: [/opt/kata/bin/kata-runtime, --config, "/opt/kata/share/defaults/kata-containers/configuration-{{ kata_hypervisor }}.toml",
+           check, --no-network-checks]
+  register: kata_check
+  changed_when: false
+  failed_when: kata_check.rc != 0

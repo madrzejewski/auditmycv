@@ -1,0 +1,61 @@
+# Managed by Ansible (role monitoring).
+{% set ns = namespace(api=[], worker=[], runner=[], node=[], probes=[]) %}
+{% for h in groups['control'] | default([]) %}
+{%   if h == inventory_hostname %}
+{%     set ns.api = ns.api + [{'targets': ['atscan-api:9101'], 'labels': {'instance': h}}] %}
+{%     set ns.worker = ns.worker + [{'targets': ['atscan-worker:9101'], 'labels': {'instance': h}}] %}
+{%   elif hostvars[h].control_metrics_publish_ip | default('') | length > 0 %}
+{%     set ns.api = ns.api + [{'targets': [hostvars[h].control_metrics_publish_ip ~ ':9101'], 'labels': {'instance': h}}] %}
+{%     set ns.worker = ns.worker + [{'targets': [hostvars[h].control_metrics_publish_ip ~ ':9102'], 'labels': {'instance': h}}] %}
+{%   endif %}
+{% endfor %}
+{% for h in groups['runners'] | default([]) %}
+{%   set ns.runner = ns.runner + [{'targets': [(hostvars[h].metrics_address | default(hostvars[h].ansible_host)) ~ ':' ~ (hostvars[h].runner_metrics_port | default(9103))], 'labels': {'instance': h}}] %}
+{% endfor %}
+{% for h in ((groups['control'] | default([])) + (groups['db'] | default([])) + (groups['runners'] | default([])) + (groups['monitoring'] | default([]))) | unique %}
+{%   set ns.node = ns.node + [{'targets': [(hostvars[h].metrics_address | default(hostvars[h].ansible_host)) ~ ':9100'], 'labels': {'instance': h}}] %}
+{% endfor %}
+{% for url in blackbox_targets %}
+{%   set ns.probes = ns.probes + [{'targets': [url], 'labels': {'module': 'status_ok' if url.endswith('/status.json') else 'http_2xx'}}] %}
+{% endfor %}
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+  external_labels:
+    deployment: "{{ atscan_domain }}"
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["atscan-alertmanager:9093"] }]
+
+scrape_configs:
+  # api and worker: the Docker network when on this host, else the private
+  # address in control_metrics_publish_ip.
+  - job_name: api
+    static_configs: {{ ns.api | to_json }}
+  - job_name: worker
+    static_configs: {{ ns.worker | to_json }}
+  # Runners and hosts: their address (metrics_address, else ansible_host);
+  # the host firewall lets only monitoring_cidrs in.
+  - job_name: runner
+    static_configs: {{ ns.runner | to_json }}
+  - job_name: node
+    static_configs: {{ ns.node | to_json }}
+
+  # The public site as a visitor sees it (TLS, Caddy, website, API).
+  - job_name: blackbox
+    metrics_path: /probe
+    static_configs: {{ ns.probes | to_json }}
+    relabel_configs:
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [module], target_label: __param_module }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: "atscan-blackbox:9115" }
+
+  - job_name: monitoring
+    static_configs:
+      - { targets: ["localhost:9090"], labels: { instance: prometheus } }
+      - { targets: ["atscan-alertmanager:9093"], labels: { instance: alertmanager } }

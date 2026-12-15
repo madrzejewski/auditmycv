@@ -1,0 +1,87 @@
+---
+// Site header. Two navigation sets are rendered: visitors (anon-only) and
+// signed-in users (user-only); the layout's inline script picks one before the
+// first paint, so there is no flash and no request. Below 1024 px the links
+// move into a menu panel (Popover API: no JavaScript, Esc closes it).
+import Icon from "./Icon.astro";
+import Logo from "./Logo.astro";
+import { path, routes, siteDict, type Lang, type RouteKey } from "../i18n";
+
+interface Props {
+  lang: Lang;
+  route?: RouteKey | undefined;
+}
+const { lang, route } = Astro.props;
+const d = siteDict(lang).nav;
+const other: Lang = lang === "fr" ? "en" : "fr";
+const switchHref = routes[route ?? "home"][other];
+const selfHref = routes[route ?? "home"][lang];
+const visitor: { key: RouteKey; label: string }[] = [
+  { key: "method", label: d.method },
+  { key: "sample", label: d.sample },
+  { key: "trends", label: d.trends },
+];
+const member: { key: RouteKey; label: string }[] = [
+  { key: "reports", label: d.reports },
+  { key: "projects", label: d.projects },
+  { key: "trends", label: d.trends },
+];
+const current = (k: RouteKey) => (k === route || (route === "report" && k === "reports") || (route === "project" && k === "projects") ? "page" : undefined);
+---
+
+<header class="container-page">
+  <div class="flex min-h-20 items-center justify-between gap-6 border-b border-line py-3.5">
+    <a href={path("home", lang)} aria-label={siteDict(lang).meta.homeLabel} class="rounded-md">
+      <Logo />
+    </a>
+
+    <nav aria-label={d.label} class="hidden lg:block">
+      <ul class="anon-only flex items-center gap-7.5">
+        {visitor.map((l) => <li><a class="nav-link" href={path(l.key, lang)} aria-current={current(l.key)}>{l.label}</a></li>)}
+      </ul>
+      <ul class="user-only flex items-center gap-7.5">
+        {member.map((l) => <li><a class="nav-link" href={path(l.key, lang)} aria-current={current(l.key)}>{l.label}</a></li>)}
+      </ul>
+    </nav>
+
+    <div class="hidden items-center gap-7 lg:flex">
+      <ul class="flex items-center gap-2.5" aria-label={d.languages}>
+        <li><a class="nav-link" href={lang === "fr" ? selfHref : switchHref} lang="fr" hreflang="fr" aria-current={lang === "fr" ? "true" : undefined}>Français</a></li>
+        <li aria-hidden="true" class="text-small text-muted">/</li>
+        <li><a class="nav-link" href={lang === "en" ? selfHref : switchHref} lang="en" hreflang="en" aria-current={lang === "en" ? "true" : undefined}>English</a></li>
+      </ul>
+      <a class="nav-link anon-only" href={path("signIn", lang)} aria-current={current("signIn")}>{d.signIn}</a>
+      <a class="nav-link user-only" href={path("account", lang)} aria-current={current("account")}>{d.account}</a>
+      <a class="btn" href={path("analyze", lang)}>{d.analyze}<Icon name="arrow" /></a>
+    </div>
+
+    <button type="button" class="-m-2 rounded-md p-2 lg:hidden" popovertarget="site-menu" aria-label={d.openMenu}>
+      <Icon name="menu" />
+    </button>
+  </div>
+
+  <div id="site-menu" popover class="m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto bg-page p-0 text-ink backdrop:bg-ink/40">
+    <div class="container-page">
+      <div class="flex min-h-18 items-center justify-between border-b border-line py-3.5">
+        <Logo />
+        <button type="button" class="-m-2 rounded-md p-2" popovertarget="site-menu" popovertargetaction="hide" aria-label={d.close}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <nav aria-label={d.menu} class="py-6">
+        <p class="text-display-m text-ink">{d.menu}</p>
+        <ul class="mt-6 flex flex-col gap-5">
+          <li><a class="link" href={path("home", lang)} aria-current={current("home")}>{d.home}</a></li>
+          {visitor.map((l) => <li class="anon-only"><a class="link" href={path(l.key, lang)} aria-current={current(l.key)}>{l.label}</a></li>)}
+          {member.map((l) => <li class="user-only"><a class="link" href={path(l.key, lang)} aria-current={current(l.key)}>{l.label}</a></li>)}
+          <li class="user-only"><a class="link" href={path("account", lang)}>{d.account}</a></li>
+          <li class="anon-only"><a class="link" href={path("signIn", lang)}>{d.signIn}</a></li>
+          <li><a class="link" href={path("about", lang)}>{d.about}</a></li>
+          <li><a class="link" href={path("privacy", lang)}>{d.privacy}</a></li>
+          <li><a class="link" href={switchHref} lang={other} hreflang={other}>{other === "en" ? "English" : "Français"}</a></li>
+        </ul>
+        <a class="btn mt-6" href={path("analyze", lang)}>{d.analyze}<Icon name="arrow" /></a>
+      </nav>
+    </div>
+  </div>
+</header>

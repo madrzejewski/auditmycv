@@ -1,0 +1,40 @@
+// Development container: VS Code ("Reopen in Container"), GitHub Codespaces or
+// the devcontainer CLI. Go, Node, Python, Docker (inside the container) and the
+// linters of the project; `make dev` and `docker compose up` work as on a laptop.
+{
+  "name": "AuditMyCV",
+  "image": "mcr.microsoft.com/devcontainers/base:debian",
+  "features": {
+    "ghcr.io/devcontainers/features/go:1": { "version": "1.27", "golangciLintVersion": "latest" },
+    "ghcr.io/devcontainers/features/node:1": { "version": "24" },
+    "ghcr.io/devcontainers/features/python:1": { "version": "os-provided", "installTools": false },
+    // Its own Docker daemon: the compose files bind-mount paths of this folder,
+    // which a daemon shared with the host would not see.
+    // Docker CE (moby is not packaged for Debian trixie).
+    "ghcr.io/devcontainers/features/docker-in-docker:2": { "moby": false }
+  },
+  "postCreateCommand": ".devcontainer/post-create.sh",
+  "forwardPorts": [8080, 8083, 8084],
+  "portsAttributes": {
+    "8080": { "label": "self-hosted (docker compose up)" },
+    "8083": { "label": "development site (make dev)" },
+    "8084": { "label": "production build of the site" }
+  },
+  "customizations": {
+    "vscode": {
+      // Keep in sync with .vscode/extensions.json.
+      "extensions": [
+        "golang.go",
+        "astro-build.astro-vscode",
+        "bradlc.vscode-tailwindcss",
+        "ms-python.python",
+        "ms-vscode.makefile-tools",
+        "ms-azuretools.vscode-containers",
+        "redhat.vscode-yaml",
+        "redhat.ansible",
+        "matthewpi.caddyfile-support",
+        "davidanson.vscode-markdownlint"
+      ]
+    }
+  }
+}

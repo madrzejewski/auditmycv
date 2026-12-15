@@ -1,0 +1,175 @@
+- name: Registry login (pull-only account)
+  community.docker.docker_login:
+    registry_url: "{{ registry_host }}"
+    username: "{{ registry_username }}"
+    password: "{{ registry_password }}"
+  no_log: true
+
+# Owned by the runner's non-root user: it reads its token file there.
+- name: Runner directory (token file, mode 0700)
+  ansible.builtin.file:
+    path: "{{ runner_dir }}"
+    state: directory
+    owner: "{{ runner_uid }}"
+    group: "{{ runner_uid }}"
+    mode: "0700"
+
+- name: Docker guard directory (its socket, for the runner only)
+  ansible.builtin.file:
+    path: "{{ runner_guard_dir }}"
+    state: directory
+    owner: "{{ runner_uid }}"
+    group: "{{ runner_uid }}"
+    mode: "0700"
+
+- name: Pull the runner image
+  community.docker.docker_image_pull:
+    name: "{{ runner_image }}"
+
+- name: Pull the engine images
+  community.docker.docker_image_pull:
+    name: "{{ runner_engine_image }}:{{ item }}"
+  loop: "{{ runner_engines }}"
+
+- name: Antivirus (ClamAV) next to the runner
+  ansible.builtin.include_role:
+    name: clamav
+  when: atscan_antivirus | default(true)
+
+# Registration is done once: the token file exists afterwards. To register
+# again (new token), delete it and disable the old runner (`api runners disable`).
+# The registration token goes through a 0600 env file, never on a command line.
+- name: Registration env file (temporary)
+  ansible.builtin.copy:
+    dest: "{{ runner_dir }}/register.env"
+    content: |
+      RUNNER_API_URL={{ runner_api_url }}
+      RUNNER_REGISTRATION_TOKEN={{ runner_registration_token }}
+      RUNNER_NAME={{ runner_name }}
+      RUNNER_LABELS={{ runner_labels }}
+      RUNNER_TOKEN_FILE=/runner/runner.json
+    mode: "0600"
+  no_log: true
+  changed_when: false
+
+- name: Register with the API
+  ansible.builtin.command:
+    # Host network, like the runner container: the same route to the API
+    # (runner_api_url may be http://127.0.0.1, the host's Caddy).
+    argv: "{{ ['docker', 'run', '--rm', '--network', 'host', '--user', runner_uid ~ ':' ~ runner_uid, '--cap-drop', 'ALL',
+               '--env-file', runner_dir ~ '/register.env', '-v', runner_dir ~ ':/runner']
+              + (['--add-host', atscan_domain ~ ':' ~ runner_api_ip] if runner_api_ip else [])
+              + [runner_image, 'register'] }}"
+    creates: "{{ runner_dir }}/runner.json"
+
+- name: Remove the registration env file
+  ansible.builtin.file:
+    path: "{{ runner_dir }}/register.env"
+    state: absent
+  changed_when: false
+
+# A token file written by an earlier, root runner.
+- name: Token file owned by the runner user
+  ansible.builtin.file:
+    path: "{{ runner_dir }}/runner.json"
+    owner: "{{ runner_uid }}"
+    group: "{{ runner_uid }}"
+    mode: "0600"
+
+- name: Runner settings
+  ansible.builtin.set_fact:
+    runner_env:
+      RUNNER_API_URL: "{{ runner_api_url }}"
+      RUNNER_TOKEN_FILE: "{{ runner_dir }}/runner.json"
+      RUNNER_SLOTS: "{{ runner_slots | string }}"
+      RUNNER_POLL: "{{ runner_poll }}"
+      RUNNER_IMAGES: "{{ runner_engines | map('regex_replace', '^', runner_engine_image ~ ':') | join(',') }}"
+      RUNNER_METRICS_ADDR: ":{{ runner_metrics_port }}"
+      # One hardened container per PDF, run by Kata (micro-VM) or gVisor (runsc).
+      SANDBOX_DRIVER: docker
+      # Docker through the guard only (see below), never the host's socket.
+      DOCKER_HOST: unix:///run/atscan-docker/docker.sock
+      HOME: /tmp
+      SANDBOX_RUNTIME: "{{ runner_runtime }}"
+      SANDBOX_TIMEOUT: "{{ runner_sandbox_timeout }}"
+      SANDBOX_MEMORY_MB: "{{ runner_sandbox_memory_mb | string }}"
+      CLAMAV_ADDR: "{{ 'unix:///run/clamav/clamd.sock' if (atscan_antivirus | default(true)) else '' }}"
+
+# The Docker socket is root on the host: the runner never gets it. dockerguard
+# (same image) holds it and lets through only what a sandbox needs: create a
+# container of the engine images, with no network, read-only, no capability,
+# non-root, under the sandbox runtime; then attach, start, wait, remove it.
+# Anything else (privileged, host mounts, another image, exec...) gets a 403.
+- name: Docker group (the guard reads the socket through it, not as root)
+  ansible.builtin.getent:
+    database: group
+    key: docker
+
+- name: Docker guard container
+  community.docker.docker_container:
+    name: atscan-dockerguard
+    image: "{{ runner_image }}"
+    entrypoint: [/usr/local/bin/dockerguard]
+    command: []
+    restart_policy: unless-stopped
+    user: "{{ runner_uid }}:{{ runner_uid }}"
+    groups: ["{{ ansible_facts.getent_group.docker[1] }}"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opts: ["no-new-privileges:true"]
+    env:
+      GUARD_LISTEN: /run/atscan-docker/docker.sock
+      GUARD_IMAGES: "{{ runner_env.RUNNER_IMAGES }}"
+      GUARD_RUNTIME: "{{ runner_runtime }}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - "{{ runner_guard_dir }}:/run/atscan-docker"
+    healthcheck:
+      test: [CMD, /usr/local/bin/dockerguard, healthcheck]
+      interval: 30s
+
+# Host network: it only calls out, and its metrics port stays behind the host
+# firewall (Docker's published ports would bypass it). Non-root, no
+# capability, read-only. stop_timeout lets it drain (finish the jobs in hand).
+- name: Runner container
+  community.docker.docker_container:
+    name: atscan-runner
+    image: "{{ runner_image }}"
+    command: [run]
+    restart_policy: unless-stopped
+    network_mode: host
+    etc_hosts: "{{ runner_hosts }}"
+    env: "{{ runner_env }}"
+    user: "{{ runner_uid }}:{{ runner_uid }}"
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    volumes: "{{ [runner_guard_dir ~ ':/run/atscan-docker', runner_dir ~ ':' ~ runner_dir ~ ':ro']
+                 + ([clamav_socket_dir ~ ':/run/clamav'] if (atscan_antivirus | default(true)) else []) }}"
+    security_opts: ["no-new-privileges:true"]
+    stop_timeout: 90
+
+- name: Runner healthy (API reached, antivirus answers)
+  ansible.builtin.command: docker exec atscan-runner runner healthcheck
+  register: runner_health
+  retries: 20
+  delay: 6
+  until: runner_health.rc == 0
+  changed_when: false
+
+- name: Engine images no longer used
+  ansible.builtin.shell: >-
+    set -o pipefail;
+    docker image ls --format '{{ '{{' }}.Repository{{ '}}' }}:{{ '{{' }}.Tag{{ '}}' }}' {{ runner_engine_image }}
+    | grep -v -x -F -e {{ runner_engines | map('regex_replace', '^', runner_engine_image ~ ':') | join(' -e ') }}
+    || true
+  args:
+    executable: /bin/bash
+  register: stale_engines
+  changed_when: false
+
+- name: Remove engine images no longer used
+  community.docker.docker_image_remove:
+    name: "{{ item }}"
+  loop: "{{ stale_engines.stdout_lines }}"

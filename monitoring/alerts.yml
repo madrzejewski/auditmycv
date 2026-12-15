@@ -1,0 +1,168 @@
+# Alert rules for Prometheus (also loadable by VictoriaMetrics vmalert or
+# Grafana Mimir). Shared by docker compose (--profile monitoring) and Ansible
+# (role monitoring). Job names: api, worker, runner, node.
+groups:
+  - name: atscan-availability
+    rules:
+      - alert: AtscanAPIDown
+        expr: up{job="api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "API {{ $labels.instance }} does not answer"
+          description: "Prometheus cannot scrape the API's metrics listener: the site and the analyses are down."
+
+      - alert: AtscanWorkerDown
+        expr: up{job="worker"} == 0 or atscan_worker_leader == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "No active worker"
+          description: "AI tasks, housekeeping and the requeueing of lost analyses have stopped."
+
+      - alert: AtscanNoRunnerOnline
+        expr: atscan_runners{state="online"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "No analysis runner online"
+          description: "Uploaded PDFs wait in the queue: no runner has polled for jobs for 2 minutes."
+
+      - alert: AtscanRunnerDown
+        expr: up{job="runner"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Runner {{ $labels.instance }} unreachable"
+
+      - alert: AtscanRunnerUnhealthy
+        expr: time() - atscan_runner_last_api_contact_timestamp_seconds > 180
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Runner {{ $labels.instance }} cannot reach the API"
+
+  - name: atscan-analysis
+    rules:
+      - alert: AtscanQueueWaiting
+        expr: atscan_analysis_queue_oldest_seconds > 300
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "An analysis has waited {{ $value | humanizeDuration }} in the queue"
+          description: "Runners are too few, saturated, or refuse jobs (antivirus down, missing engine)."
+
+      - alert: AtscanStuckRuns
+        expr: atscan_analysis_runs{state="stuck"} > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} analyses stuck (lease expired or queued too long)"
+
+      - alert: AtscanAnalysisErrorRate
+        expr: |
+          sum(rate(atscan_analysis_runs_finished_total{result!~"ok|not_a_pdf|too_many_pages|encrypted|no_text"}[15m]))
+            / sum(rate(atscan_analysis_runs_finished_total[15m])) > 0.3
+          and sum(rate(atscan_analysis_runs_finished_total[15m])) > 0.01
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of analyses fail (timeouts, crashes, invalid reports)"
+
+      - alert: AtscanSandboxSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(atscan_runner_sandbox_seconds_bucket[30m]))) > 45
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "95th percentile of sandbox time above 45 s"
+
+  - name: atscan-antivirus
+    rules:
+      - alert: AtscanAntivirusDown
+        expr: atscan_antivirus_up == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "clamd does not answer on runner {{ $labels.instance }}"
+          description: "This runner takes no job until its antivirus answers."
+
+      - alert: AtscanInfectedUpload
+        expr: increase(atscan_antivirus_scans_total{result="infected"}[1h]) > 0
+        labels: { severity: info }
+        annotations:
+          summary: "The antivirus refused {{ $value }} file(s) in the last hour"
+
+      - alert: AtscanAntivirusErrors
+        expr: increase(atscan_antivirus_scans_total{result="error"}[15m]) > 3
+        labels: { severity: warning }
+        annotations:
+          summary: "Antivirus scans failing on {{ $labels.instance }}"
+
+  - name: atscan-http
+    rules:
+      - alert: AtscanHTTPErrors
+        expr: |
+          sum(rate(atscan_http_requests_total{code=~"5.."}[5m])) / sum(rate(atscan_http_requests_total[5m])) > 0.05
+          and sum(rate(atscan_http_requests_total[5m])) > 0.1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of API requests answer 5xx"
+
+      - alert: AtscanAPISlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(atscan_http_request_duration_seconds_bucket{route!="POST /api/scans"}[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "95th percentile of API latency above 1 s"
+
+  - name: atscan-background
+    rules:
+      - alert: AtscanHousekeepingLate
+        expr: time() - atscan_housekeeping_last_success_timestamp_seconds > 600
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Housekeeping (purge, requeue) has not run for 10 minutes"
+
+      - alert: AtscanJobsDiscarded
+        expr: atscan_jobs_discarded_24h > 0
+        for: 5m
+        labels: { severity: info }
+        annotations:
+          summary: "{{ $value }} background job(s) given up in the last 24 hours"
+
+      - alert: AtscanAIBudgetHigh
+        expr: atscan_ai_tokens_today / atscan_ai_daily_token_budget > 0.8
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of today's AI token budget spent"
+
+      - alert: AtscanAIErrors
+        expr: increase(atscan_ai_requests_total{result=~"api_error|invalid|truncated"}[15m]) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: "Model calls failing ({{ $labels.result }})"
+
+  - name: atscan-hosts
+    rules:
+      - alert: HostDiskFull
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) < 0.15
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }}: {{ $labels.mountpoint }} below 15 % free"
+
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }}: less than 10 % memory available"
+
+      - alert: HostDown
+        expr: up{job="node"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.instance }} unreachable"

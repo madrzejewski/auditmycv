@@ -1,0 +1,109 @@
+---
+import Base from "../layouts/Base.astro";
+import HeroProof from "../components/HeroProof.astro";
+import Icon from "../components/Icon.astro";
+import IconTile from "../components/IconTile.astro";
+import Status from "../components/Status.astro";
+import Faq from "../components/Faq.astro";
+import type { IconName } from "../lib/icons";
+import type { Tone } from "../lib/tones";
+import { faqPage, graph, organization, person, webApplication, webPage, website } from "../lib/seo";
+import { path, siteDict, type Lang } from "../i18n";
+import { author } from "../lib/site";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const d = siteDict(lang);
+const h = d.home;
+const site = Astro.site!;
+const schema = graph(
+  organization(site),
+  person(site),
+  website(site, lang),
+  webApplication(site, lang),
+  webPage(site, new URL(path("home", lang), site), lang, h.title, h.description),
+  faqPage(h.faq),
+);
+---
+
+<Base lang={lang} route="home" title={h.title} description={h.description} schema={schema}>
+  <section class="grid items-center gap-10 py-6.5 lg:grid-cols-[1fr_1.05fr] lg:py-14" aria-labelledby="hero-title">
+    <div class="flex flex-col gap-5">
+      <p class="eyebrow">{h.eyebrow}</p>
+      <h1 id="hero-title" class="text-display-m text-ink lg:text-display">
+        {h.question} {h.adverb} <span class="highlight whitespace-nowrap">{h.revealed}</span>
+      </h1>
+      <p class="lead max-w-[34rem]">{h.lead}</p>
+      <div class="flex flex-wrap items-center gap-x-6 gap-y-4">
+        <a class="btn" href={path("analyze", lang)}>{d.nav.analyze}<Icon name="arrow" /></a>
+        <a class="link" href={path("sample", lang)}>{h.seeExample}</a>
+      </div>
+      <p class="flex flex-col">
+        <span class="text-label text-ink">{h.access}</span>
+        <span class="text-small text-muted">{h.format}</span>
+      </p>
+    </div>
+    <HeroProof lang={lang} />
+  </section>
+
+  <section class="grid gap-8 border-t border-line py-10 lg:grid-cols-[1fr_2.2fr] lg:gap-16" aria-labelledby="proof-title">
+    <div class="flex flex-col gap-4">
+      <h2 id="proof-title" class="title-section">{h.proofTitle[0]}<br />{h.proofTitle[1]}</h2>
+      <span aria-hidden="true" class="h-1.5 w-16 rounded-sm bg-accent"></span>
+      <p class="text-body text-muted">{h.proofLead}</p>
+    </div>
+    <div>
+      <h3 class="text-h3 text-ink">{h.checksTitle}</h3>
+      <ul class="mt-6 grid gap-6 md:grid-cols-3">
+        {
+          h.checks.map((c) => (
+            <li class="flex gap-4">
+              <IconTile icon={c.icon as IconName} tone={c.tone as Tone} />
+              <div>
+                <p class="text-proof text-ink">{c.title}</p>
+                <p class="mt-2 text-body text-muted">{c.text}</p>
+              </div>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  <section class="grid gap-8 border-t border-line py-10 lg:grid-cols-[1fr_2.6fr] lg:gap-8" aria-labelledby="sample-title">
+    <div class="flex flex-col gap-3">
+      <h2 id="sample-title" class="title-section">{h.sampleTitle}</h2>
+      <p class="text-body text-muted">{h.sampleLead}</p>
+      <a class="link self-start" href={path("sample", lang)}>{h.seeExample}</a>
+    </div>
+    <div>
+      <ul class="grid gap-3 md:grid-cols-3">
+        {
+          h.sampleCards.map((c) => (
+            <li class="card flex flex-col gap-3 p-3">
+              <Status tone={c.status as Tone}>{c.label}</Status>
+              <p class="text-small text-muted">{c.text}</p>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="mt-4 flex items-center gap-2.5 text-small text-muted"><Icon name="info" class="text-info" />{d.limit}</p>
+    </div>
+  </section>
+
+  <section class="grid items-center gap-6 rounded-xl bg-ink p-6 text-white md:grid-cols-[1fr_auto] md:p-8" aria-labelledby="origin-title">
+    <div class="flex flex-col gap-2">
+      <p class="text-micro text-accent uppercase">{d.about.eyebrow}</p>
+      <h2 id="origin-title" class="text-h3">{d.about.heading}</h2>
+      <p class="max-w-[52rem] text-body">{d.about.lead}</p>
+    </div>
+    <div class="flex flex-col items-start gap-3">
+      <a class="btn" href={author.article[lang]}>{d.about.articleLink}<Icon name="arrow" /></a>
+      <a class="text-label text-white underline underline-offset-[0.18em]" href={path("about", lang)}>{d.nav.about}</a>
+    </div>
+  </section>
+
+  <Faq title={h.faqTitle} items={h.faq} />
+</Base>

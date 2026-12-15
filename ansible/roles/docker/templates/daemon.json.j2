@@ -1,0 +1,18 @@
+{
+  "log-driver": "local",
+  "log-opts": { "max-size": "20m", "max-file": "5" },
+  "live-restore": true,
+  "no-new-privileges": true,
+  "userland-proxy": false,
+  "icc": false{% if docker_gvisor or docker_kata %},
+  "runtimes": {
+{% if docker_gvisor %}
+    "runsc": { "path": "/usr/bin/runsc", "runtimeArgs": ["--network=none"] }{% if docker_kata %},{% endif %}
+
+{% endif %}
+{% if docker_kata %}
+    "kata": { "runtimeType": "io.containerd.kata-{{ kata_hypervisor }}.v2" }
+{% endif %}
+  }{% endif %}
+
+}

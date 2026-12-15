@@ -1,0 +1,463 @@
+# AuditMyCV keyword catalog: skills, technologies, methods, tools, languages.
+# One entry per line:  Canonical name | kind | families | aliases
+#   kind      what it is (language, framework, tool, soft, spoken...)
+#   families  job families it points to, comma-separated ("*" = any job,
+#             not used to classify): tech data design marketing sales finance hr
+#             legal health engineering construction logistics education admin hospitality
+#   aliases   other spellings, ";"-separated, case-insensitive and accent-insensitive.
+#             An alias starting with "=" is case-sensitive (Go, R, C, Rust...).
+# The canonical name itself is always an alias. Keep it sorted by kind.
+
+# --- programming languages -------------------------------------------------------
+Python | language | tech,data | python3;py
+JavaScript | language | tech | js;javascript;ecmascript;es6
+TypeScript | language | tech | =TS;typescript
+Java | language | tech | java;j2ee;jee;java ee
+Kotlin | language | tech |
+Scala | language | tech,data |
+Go | language | tech | =Go;golang;go lang
+Rust | language | tech | =Rust
+C | language | tech,engineering | =C;langage c;c language;ansi c
+C++ | language | tech,engineering | cpp;c plus plus
+C# | language | tech | csharp;c sharp
+PHP | language | tech | php8;php 8;php7
+Ruby | language | tech |
+Swift | language | tech | =Swift
+Objective-C | language | tech | objective c;objc
+Dart | language | tech | =Dart
+R | language | data | =R;langage r;r language;rstudio;r studio
+MATLAB | language | data,engineering | matlab;simulink
+Julia | language | data | =Julia
+Perl | language | tech |
+Bash | language | tech | shell script;bash scripting;zsh
+PowerShell | language | tech | powershell;ps1
+SQL | language | tech,data | t-sql;tsql;pl/sql;plsql;sql server
+VBA | language | finance,admin,data | vba excel;visual basic
+COBOL | language | tech,finance | cobol
+Fortran | language | engineering,data |
+Lua | language | tech | =Lua
+Elixir | language | tech |
+Erlang | language | tech |
+Haskell | language | tech |
+Clojure | language | tech |
+F# | language | tech | fsharp
+Groovy | language | tech |
+Assembly | language | tech,engineering | assembleur;asm
+VHDL | language | engineering | verilog;systemverilog
+HTML | language | tech,design,marketing | html5
+CSS | language | tech,design | css3;scss;sass;less
+GraphQL | language | tech | graphql
+Solidity | language | tech |
+ABAP | language | tech,finance | sap abap
+Apex | language | tech,sales | salesforce apex
+
+# --- web, frameworks, libraries ---------------------------------------------------
+React | framework | tech | react.js;reactjs;react js
+Next.js | framework | tech | nextjs;next js
+Vue.js | framework | tech | vue;vuejs;vue js;nuxt;nuxt.js
+Angular | framework | tech | angularjs;angular.js
+Svelte | framework | tech | sveltekit
+Astro | framework | tech | =Astro
+Node.js | framework | tech | node;nodejs;node js
+Express | framework | tech | express.js;expressjs
+NestJS | framework | tech | nest.js;nestjs
+Deno | framework | tech | =Deno
+Django | framework | tech |
+Flask | framework | tech |
+FastAPI | framework | tech |
+Spring | framework | tech | spring boot;springboot;spring framework
+Hibernate | framework | tech |
+.NET | framework | tech | dotnet;.net core;asp.net;asp.net core
+Laravel | framework | tech |
+Symfony | framework | tech |
+WordPress | framework | tech,marketing | wordpress
+Drupal | framework | tech |
+Ruby on Rails | framework | tech | rails;ror
+jQuery | framework | tech | jquery
+Bootstrap | framework | tech,design |
+Tailwind CSS | framework | tech,design | tailwind;tailwindcss
+Redux | framework | tech |
+React Native | framework | tech | react-native
+Flutter | framework | tech |
+Ionic | framework | tech |
+Electron | framework | tech | =Electron
+Qt | framework | tech,engineering | =Qt
+Unity | framework | tech,design | unity3d
+Unreal Engine | framework | tech,design | unreal;ue5
+Three.js | framework | tech,design | threejs
+Gin | framework | tech | gin gonic
+gRPC | framework | tech | grpc
+REST | method | tech | rest api;restful;api rest;api restful
+SOAP | method | tech |
+Microservices | method | tech | microservices;micro-services;microservice architecture
+WebSocket | framework | tech | websockets
+OAuth | method | tech | oauth2;openid connect;oidc
+Jest | tool | tech |
+Cypress | tool | tech |
+Playwright | tool | tech |
+Selenium | tool | tech |
+JUnit | tool | tech |
+PyTest | tool | tech | pytest
+Webpack | tool | tech |
+Vite | tool | tech | =Vite
+Storybook | tool | tech,design |
+
+# --- data, AI ------------------------------------------------------------------------
+Machine learning | data | data | machine learning;apprentissage automatique;=ML
+Deep learning | data | data | deep learning;apprentissage profond
+Intelligence artificielle | data | data,tech | =IA;=AI;artificial intelligence;intelligence artificielle
+LLM | data | data,tech | llm;large language models;grands modèles de langage;genai;ia générative;generative ai
+NLP | data | data | nlp;traitement du langage naturel;natural language processing
+Computer vision | data | data,engineering | vision par ordinateur;computer vision
+TensorFlow | library | data | tensorflow;keras
+PyTorch | library | data | pytorch;torch
+scikit-learn | library | data | sklearn;scikit learn
+Pandas | library | data | =pandas;=Pandas
+NumPy | library | data | numpy
+Spark | data | data | apache spark;pyspark;spark sql
+Hadoop | data | data | hdfs;hive;apache hadoop
+Kafka | data | data,tech | apache kafka
+Airflow | data | data | apache airflow
+dbt | data | data | =dbt;data build tool
+Databricks | data | data |
+Snowflake | data | data |
+BigQuery | data | data | google bigquery
+Power BI | data | data,finance,admin | powerbi;power bi
+Tableau | data | data,finance | =Tableau
+Looker | data | data | looker studio;google data studio
+Qlik | data | data,finance | qlikview;qlik sense
+SAS | data | data,finance | =SAS;sas institute
+SPSS | data | data | ibm spss
+Statistiques | data | data | statistiques;statistics;statistical analysis;analyse statistique
+Data visualisation | data | data,design | dataviz;data visualization;data visualisation;visualisation de données
+ETL | data | data | etl;elt
+Data engineering | data | data | data engineering;ingénierie des données
+Data science | data | data | data science
+Business intelligence | data | data,finance | =BI;business intelligence;informatique décisionnelle
+Jupyter | tool | data | jupyter notebook;jupyterlab
+MLOps | method | data,tech | mlops
+OpenAI | tool | data,tech | openai;chatgpt;gpt-4;gpt
+LangChain | library | data,tech | langchain
+Hugging Face | library | data | huggingface;transformers
+
+# --- databases --------------------------------------------------------------------------
+PostgreSQL | database | tech,data | postgres;postgresql;psql
+MySQL | database | tech | mysql
+MariaDB | database | tech |
+Oracle Database | database | tech,finance | oracle;oracle db;oracle database
+Microsoft SQL Server | database | tech | mssql;sql server;ms sql
+SQLite | database | tech |
+MongoDB | database | tech,data | mongo
+Redis | database | tech |
+Elasticsearch | database | tech,data | elastic;elk;elastic stack;opensearch
+Cassandra | database | tech,data | apache cassandra
+Neo4j | database | tech,data |
+DynamoDB | database | tech |
+Firebase | database | tech |
+Supabase | database | tech |
+ClickHouse | database | tech,data |
+InfluxDB | database | tech,engineering |
+Memcached | database | tech |
+
+# --- cloud, infrastructure, DevOps --------------------------------------------------
+AWS | cloud | tech | amazon web services;aws ec2;ec2;s3;aws lambda;lambda
+Azure | cloud | tech | microsoft azure
+Google Cloud | cloud | tech | gcp;google cloud platform
+OVHcloud | cloud | tech | ovh;ovhcloud
+Scaleway | cloud | tech |
+Docker | devops | tech | docker compose;docker-compose;dockerfile
+Podman | devops | tech |
+Kubernetes | devops | tech | k8s;kube;openshift
+Helm | devops | tech | =Helm
+Terraform | devops | tech | terraform;opentofu
+Ansible | devops | tech |
+Puppet | devops | tech | =Puppet
+Chef | devops | tech | =Chef
+Jenkins | devops | tech |
+GitLab CI | devops | tech | gitlab-ci;gitlab ci/cd
+GitHub Actions | devops | tech | github actions
+CI/CD | method | tech | ci/cd;cicd;intégration continue;continuous integration;déploiement continu;continuous delivery;continuous deployment
+Git | tool | tech | =Git;=git;github;gitlab;bitbucket
+Linux | os | tech | gnu/linux;debian;ubuntu;red hat;rhel;centos;rocky linux;almalinux;fedora;arch linux
+Windows Server | os | tech | windows server;active directory;ad ds
+macOS | os | tech,design | mac os;osx
+Nginx | devops | tech |
+Apache HTTP Server | devops | tech | apache httpd;apache2;=Apache
+HAProxy | devops | tech |
+Prometheus | devops | tech |
+Grafana | devops | tech,data |
+Datadog | devops | tech |
+Zabbix | devops | tech |
+Nagios | devops | tech |
+Vault | devops | tech | hashicorp vault;=Vault
+Consul | devops | tech | =Consul
+systemd | devops | tech |
+VMware | devops | tech | vsphere;esxi
+Proxmox | devops | tech |
+Réseaux | devops | tech | réseau;networking;tcp/ip;routage;routing;switching;cisco;vlan;dns;dhcp;vpn
+Cybersécurité | devops | tech | cybersécurité;cybersecurity;sécurité informatique;infosec;=SOC;=SIEM;pentest;test d'intrusion;penetration testing
+ISO 27001 | certification | tech,legal | iso 27001;iso27001
+RGPD | legal | legal,tech,hr,marketing | rgpd;gdpr;protection des données;data protection
+SRE | method | tech | site reliability engineering;sre
+DevOps | method | tech | devops;devsecops
+Observabilité | method | tech | observabilité;observability;monitoring;supervision
+
+# --- methods, management ---------------------------------------------------------------
+Agile | method | * | agile;agilité;méthodes agiles
+Scrum | method | * | scrum master;scrum
+Kanban | method | * |
+SAFe | method | tech | =SAFe;scaled agile
+Lean | method | * | lean management;lean six sigma
+Six Sigma | method | engineering,logistics | six sigma;green belt;black belt
+ITIL | method | tech | itil v4;itil
+PMP | certification | * | =PMP;project management professional
+Prince2 | certification | * | prince 2
+Gestion de projet | management | * | gestion de projet;project management;chef de projet;chefferie de projet;pilotage de projet;conduite de projet
+Management d'équipe | management | * | management d'équipe;team management;encadrement;management;leadership d'équipe;people management
+Product management | management | tech,marketing | product management;product owner;=PO;product manager;gestion de produit
+UX research | design | design | ux research;recherche utilisateur;user research;tests utilisateurs;usability testing
+Design thinking | method | design,marketing | design thinking
+OKR | method | * | =OKR;okrs
+TDD | method | tech | test driven development;développement piloté par les tests
+DDD | method | tech | domain driven design
+Clean code | method | tech | clean code;clean architecture;solid
+Conduite du changement | management | hr,* | conduite du changement;change management;accompagnement au changement
+Amélioration continue | method | engineering,logistics | amélioration continue;continuous improvement;kaizen;5s
+
+# --- design, creative -------------------------------------------------------------------
+Figma | design | design | =Figma;figma
+Sketch | design | design | =Sketch
+Adobe XD | design | design | adobe xd;=XD
+Photoshop | design | design,marketing | adobe photoshop
+Illustrator | design | design,marketing | adobe illustrator
+InDesign | design | design,marketing | adobe indesign
+Premiere Pro | design | design,marketing | adobe premiere;premiere pro
+After Effects | design | design,marketing | after effects
+DaVinci Resolve | design | design | davinci resolve
+Blender | design | design |
+Canva | design | marketing,design |
+UX design | design | design | =UX;ux design;user experience;expérience utilisateur
+UI design | design | design | =UI;ui design;interface utilisateur;user interface
+Design system | design | design,tech | design system;design systems
+Prototypage | design | design | prototypage;prototyping;wireframe;wireframes;maquettes;mockups
+Accessibilité | design | design,tech | accessibilité;accessibility;wcag;rgaa;a11y
+Direction artistique | design | design,marketing | direction artistique;art direction;directeur artistique
+Typographie | design | design | typographie;typography
+Motion design | design | design,marketing | motion design
+Photographie | design | design,marketing | photographie;photography
+AutoCAD | engineering | engineering,construction,design | autocad
+SolidWorks | engineering | engineering | solidworks
+CATIA | engineering | engineering | catia
+Revit | construction | construction | autodesk revit
+SketchUp | construction | construction,design | sketchup
+BIM | construction | construction | =BIM;building information modeling;maquette numérique
+ArchiCAD | construction | construction | archicad
+
+# --- marketing, communication ---------------------------------------------------------
+SEO | marketing | marketing,tech | seo;référencement naturel;search engine optimization
+SEA | marketing | marketing | sea;référencement payant;google ads;adwords;sem
+Google Analytics | marketing | marketing,data | google analytics;ga4
+Google Tag Manager | marketing | marketing | gtm;google tag manager
+Marketing digital | marketing | marketing | marketing digital;digital marketing;webmarketing;marketing numérique
+Content marketing | marketing | marketing | content marketing;marketing de contenu;rédaction web;copywriting;brand content
+Social media | marketing | marketing | réseaux sociaux;social media;community management;community manager;linkedin ads;meta ads;facebook ads;instagram;tiktok
+Emailing | marketing | marketing | emailing;email marketing;newsletter;marketing automation
+HubSpot | marketing | marketing,sales | hubspot
+Mailchimp | marketing | marketing | mailchimp
+Brevo | marketing | marketing | sendinblue;brevo
+Growth hacking | marketing | marketing | growth hacking;growth marketing
+Relations presse | marketing | marketing | relations presse;press relations;=RP;relations médias;public relations
+Communication | marketing | marketing | communication interne;communication externe;plan de communication;stratégie de communication
+Événementiel | marketing | marketing,hospitality | événementiel;event management;organisation d'événements
+Études de marché | marketing | marketing,sales | études de marché;market research;veille concurrentielle;benchmark
+Branding | marketing | marketing,design | branding;identité de marque;brand management;plateforme de marque
+A/B testing | marketing | marketing,data | a/b testing;ab testing;tests a/b
+CRO | marketing | marketing | conversion rate optimization;optimisation du taux de conversion
+
+# --- sales, customer --------------------------------------------------------------------
+Salesforce | sales | sales,tech | =Salesforce;sfdc
+CRM | sales | sales,marketing | =CRM;gestion de la relation client;customer relationship management
+Prospection | sales | sales | prospection;prospecting;cold calling;phoning;lead generation;génération de leads
+Négociation | sales | sales,* | négociation;negotiation;négociation commerciale
+Business development | sales | sales | business development;développement commercial;bizdev
+Key account management | sales | sales | key account manager;grands comptes;key accounts;account management;gestion de portefeuille clients
+Vente B2B | sales | sales | b2b;vente b2b;b2b sales
+Vente B2C | sales | sales | b2c;vente b2c;retail;vente en magasin
+Avant-vente | sales | sales,tech | avant-vente;presales;pre-sales;avant vente
+Relation client | sales | sales,hospitality,admin | relation client;customer service;service client;customer success;satisfaction client;customer experience
+Customer success | sales | sales,tech | customer success manager;=CSM
+E-commerce | sales | sales,marketing | e-commerce;ecommerce;shopify;prestashop;magento;woocommerce
+Merchandising | sales | sales | merchandising;visual merchandising
+Appels d'offres | sales | sales,construction,legal | appels d'offres;réponse aux appels d'offres;tenders;rfp
+
+# --- finance, accounting ----------------------------------------------------------------
+Comptabilité | finance | finance | comptabilité;accounting;comptabilité générale;comptabilité analytique;bookkeeping
+Contrôle de gestion | finance | finance | contrôle de gestion;management control;controlling;contrôleur de gestion
+Audit | finance | finance,legal | audit financier;audit interne;internal audit;commissariat aux comptes
+Fiscalité | finance | finance,legal | fiscalité;tax;taxation;tva;vat;impôt sur les sociétés
+Consolidation | finance | finance | consolidation;ifrs;us gaap;normes ifrs
+Trésorerie | finance | finance | trésorerie;treasury;cash management;cash flow
+Analyse financière | finance | finance | analyse financière;financial analysis;financial modeling;modélisation financière
+Budget | finance | finance,* | budget;budgétisation;budgeting;forecast;prévisions budgétaires;reporting financier;financial reporting
+Paie | finance | hr,finance | paie;payroll;gestion de la paie
+SAP | tool | finance,logistics,tech | =SAP;sap fi;sap co;sap mm;sap sd;s/4hana;sap s4hana
+Sage | tool | finance | =Sage;sage 100
+Cegid | tool | finance,hr | cegid
+QuickBooks | tool | finance | quickbooks
+Excel | office | * | microsoft excel;ms excel;tableaux croisés dynamiques;pivot tables;tcd
+Banque | finance | finance | banque;banking;bancaire;retail banking
+Assurance | finance | finance | assurance;insurance;actuariat;actuarial
+Marchés financiers | finance | finance | marchés financiers;financial markets;trading;asset management;gestion d'actifs;private equity;m&a;fusions-acquisitions
+Conformité | legal | legal,finance | conformité;compliance;kyc;lcb-ft;aml;anti-money laundering
+Recouvrement | finance | finance | recouvrement;credit management;collections
+
+# --- human resources --------------------------------------------------------------------
+Recrutement | hr | hr | recrutement;recruitment;recruiting;talent acquisition;sourcing;chargé de recrutement
+Gestion des talents | hr | hr | gestion des talents;talent management;gpec;gepp;people review
+Formation professionnelle | hr | hr,education | formation professionnelle;plan de développement des compétences;learning and development;l&d
+Droit du travail | legal | hr,legal | droit du travail;droit social;employment law;labour law
+Relations sociales | hr | hr | relations sociales;dialogue social;cse;irp;labour relations
+SIRH | hr | hr,tech | sirh;hris;workday;successfactors;lucca;bamboohr
+Onboarding | hr | hr | onboarding;intégration des collaborateurs
+Marque employeur | hr | hr,marketing | marque employeur;employer branding
+QVT | hr | hr | qvt;qualité de vie au travail;qvct;rse;csr;responsabilité sociétale
+Administration du personnel | hr | hr,admin | administration du personnel;personnel administration;gestion administrative du personnel
+
+# --- legal ----------------------------------------------------------------------------------
+Droit des contrats | legal | legal | droit des contrats;contract law;rédaction de contrats;contract drafting
+Droit des sociétés | legal | legal,finance | droit des sociétés;corporate law;droit des affaires;business law
+Propriété intellectuelle | legal | legal | propriété intellectuelle;intellectual property;brevets;patents;droit des marques;trademarks
+Contentieux | legal | legal | contentieux;litigation;procédure civile
+Droit public | legal | legal | droit public;marchés publics;public procurement;commande publique
+Veille juridique | legal | legal | veille juridique;legal watch
+
+# --- health ----------------------------------------------------------------------------------
+Soins infirmiers | health | health | soins infirmiers;nursing;infirmier;infirmière;infirmier diplômé d'état
+Pharmacie | health | health | pharmacie;pharmacy;pharmacien;préparateur en pharmacie
+Médecine | health | health | médecine;medicine;médecin;clinical
+Recherche clinique | health | health,data | recherche clinique;clinical research;essais cliniques;clinical trials;=ARC
+Bonnes pratiques de fabrication | health | health,engineering | bpf;gmp;good manufacturing practice;bonnes pratiques de fabrication
+Affaires réglementaires | health | health,legal | affaires réglementaires;regulatory affairs
+Aide-soignant | health | health | aide-soignant;aide-soignante;nursing assistant
+Kinésithérapie | health | health | kinésithérapie;physiothérapie;physiotherapy
+Psychologie | health | health,hr | psychologie;psychology;psychologue
+Gériatrie | health | health | gériatrie;ehpad;geriatrics
+Premiers secours | certification | health,* | psc1;sst;premiers secours;first aid;sauveteur secouriste du travail
+Hygiène | health | health,hospitality | hygiène;haccp;hygiene
+
+# --- engineering, industry --------------------------------------------------------------
+Électronique | engineering | engineering | électronique;electronics;électronique embarquée;embedded electronics
+Systèmes embarqués | engineering | engineering,tech | systèmes embarqués;embedded systems;embedded;firmware;rtos;microcontrôleurs;arduino;stm32;raspberry pi
+Automatisme | engineering | engineering | automatisme;automatisme industriel;industrial automation;plc;automates programmables;siemens tia portal;grafcet;scada
+Mécanique | engineering | engineering | mécanique;mechanical engineering;conception mécanique;mechanical design
+Génie électrique | engineering | engineering,construction | génie électrique;electrical engineering;électrotechnique;habilitation électrique
+Qualité | engineering | engineering,health,logistics | qualité;quality;assurance qualité;quality assurance;contrôle qualité;quality control;iso 9001
+Maintenance industrielle | engineering | engineering | maintenance industrielle;maintenance;gmao;cmms
+Production industrielle | engineering | engineering,logistics | méthodes industrielles;industrialisation;manufacturing;production industrielle;chef de production
+Lean manufacturing | engineering | engineering,logistics | lean manufacturing;smed;tpm;vsm
+HSE | engineering | engineering,construction | hse;qhse;sécurité au travail;health and safety;ehs
+Énergie | engineering | engineering,construction | énergie;energy;énergies renouvelables;renewable energy;photovoltaïque;éolien
+Aéronautique | engineering | engineering | aéronautique;aerospace;aéronautique et spatial
+Automobile | engineering | engineering | automobile;automotive
+Simulation numérique | engineering | engineering,data | simulation numérique;éléments finis;finite element;ansys;abaqus;comsol
+Chimie | engineering | engineering,health | chimie;chemistry;laboratoire;laboratory
+
+# --- construction, real estate ---------------------------------------------------------
+Conduite de travaux | construction | construction | conduite de travaux;conducteur de travaux;site management;chantier
+Gros œuvre | construction | construction | gros œuvre;gros oeuvre;structural work;maçonnerie
+Second œuvre | construction | construction | second œuvre;second oeuvre;plomberie;électricité bâtiment;menuiserie;peinture
+Métré | construction | construction | métré;quantity surveying;économiste de la construction;études de prix
+Topographie | construction | construction,engineering | topographie;surveying;géomètre
+Urbanisme | construction | construction,legal | urbanisme;urban planning
+Immobilier | construction | construction,sales | immobilier;real estate;gestion locative;property management;transaction immobilière
+Génie civil | construction | construction,engineering | génie civil;civil engineering;btp
+
+# --- logistics, transport, purchasing ---------------------------------------------------
+Supply chain | logistics | logistics | supply chain;chaîne logistique;scm
+Logistique | logistics | logistics | logistique;entrepôt;warehouse;wms;gestion des stocks;inventory management;logistics management;supply logistics
+Achats | logistics | logistics,finance | achats;purchasing;procurement;acheteur;sourcing fournisseurs
+Transport | logistics | logistics | transport;fret;freight;tms;transport routier;affrètement
+Douane | logistics | logistics,legal | douane;customs;incoterms;import-export;import export;commerce international
+Planification | logistics | logistics,engineering | planification;planning;ordonnancement;scheduling;mrp;s&op
+Approvisionnement | logistics | logistics | approvisionnement;supply planning;réapprovisionnement
+CACES | certification | logistics,construction | caces;chariot élévateur;forklift
+Permis C | certification | logistics | =permis C;permis poids lourd;fimo;fco
+
+# --- education, research ------------------------------------------------------------------
+Enseignement | education | education | enseignement;teaching;professeur;enseignant;teacher;cours magistraux
+Ingénierie pédagogique | education | education,hr | ingénierie pédagogique;instructional design;e-learning;elearning;digital learning
+Formation de formateurs | education | education | formation de formateurs;train the trainer;animation de formations;formateur
+Recherche | education | education,data | recherche;research;publications;thèse;doctorat;phd;laboratoire de recherche
+Moodle | tool | education | moodle
+Pédagogie | education | education | pédagogie;pedagogy;didactique
+FLE | education | education | =FLE;français langue étrangère
+
+# --- admin, office ------------------------------------------------------------------------
+Microsoft Office | office | * | ms office;microsoft office;office 365;microsoft 365;pack office;suite office
+Word | office | * | microsoft word;ms word
+PowerPoint | office | * | powerpoint;ms powerpoint
+Outlook | office | admin | =Outlook
+Google Workspace | office | * | google workspace;g suite;google docs;google sheets
+Notion | office | * | notion.so
+Jira | tool | tech,* | jira;atlassian jira
+Confluence | tool | tech | =Confluence
+Trello | tool | * | trello
+Slack | tool | tech | =Slack
+Secrétariat | admin | admin | secrétariat;secretarial;assistanat;assistant de direction;office management;executive assistant
+Gestion administrative | admin | admin | gestion administrative;administrative management;back-office;back office
+Accueil | admin | admin,hospitality | standard téléphonique;front desk;receptionist;hôte d'accueil;hôtesse d'accueil
+Saisie de données | admin | admin | saisie;data entry;saisie de données
+Gestion documentaire | admin | admin | gestion documentaire;ged;document management;archivage
+
+# --- hospitality, food, retail ------------------------------------------------------------
+Restauration | hospitality | hospitality | restauration rapide;restauration collective;restauration traditionnelle;food service;service en salle;serveur en restauration;serveuse
+Cuisine | hospitality | hospitality | cuisine;cooking;chef de cuisine;cuisinier;commis de cuisine;pâtisserie;pastry
+Hôtellerie | hospitality | hospitality | hôtellerie;hospitality;hotel management;réception hôtelière
+Tourisme | hospitality | hospitality | tourisme;tourism;agence de voyages;guide touristique
+Barista | hospitality | hospitality | barista;barman;mixologie
+Opera PMS | tool | hospitality | opera pms;pms hôtelier
+Caisse | sales | sales,hospitality | encaissement;caisse;point de vente;pos
+
+# --- soft skills ----------------------------------------------------------------------------
+Communication orale | soft | * | communication orale;prise de parole;public speaking;présentation orale;oral communication
+Travail en équipe | soft | * | travail en équipe;teamwork;collaboration;esprit d'équipe;team player
+Résolution de problèmes | soft | * | résolution de problèmes;problem solving;problem-solving;esprit d'analyse;analytical skills
+Leadership | soft | * | leadership
+Organisation | soft | * | sens de l'organisation;organisation;organisational skills;organization skills;gestion des priorités;time management
+Autonomie | soft | * | autonomie;autonomous;self-motivated;indépendance
+Adaptabilité | soft | * | adaptabilité;adaptability;flexibilité;flexibility
+Esprit critique | soft | * | esprit critique;critical thinking
+Créativité | soft | * | créativité;creativity
+Rigueur | soft | * | rigueur;rigorous;attention to detail;sens du détail
+Pédagogie relationnelle | soft | * | sens de la pédagogie;vulgarisation
+Gestion du stress | soft | * | gestion du stress;stress management;résistance au stress
+Écoute | soft | * | écoute active;active listening;sens de l'écoute;empathie;empathy
+Mentorat | soft | * | mentorat;mentoring;tutorat;coaching
+
+# --- spoken languages ---------------------------------------------------------------------
+Anglais | spoken | * | anglais;english;toeic;toefl;ielts;cambridge english
+Français | spoken | * | français;french
+Espagnol | spoken | * | espagnol;spanish;español
+Allemand | spoken | * | allemand;german;deutsch
+Italien | spoken | * | italien;italian;italiano
+Portugais | spoken | * | portugais;portuguese
+Chinois | spoken | * | chinois;mandarin;chinese
+Arabe | spoken | * | arabe;arabic
+Japonais | spoken | * | japonais;japanese
+Russe | spoken | * | russe;russian
+Néerlandais | spoken | * | néerlandais;dutch
+Langue des signes | spoken | * | langue des signes;lsf;sign language
+
+# --- certifications, licences -------------------------------------------------------------
+AWS Certified | certification | tech | aws certified;aws solutions architect;aws certified solutions architect
+CKA | certification | tech | =CKA;certified kubernetes administrator;ckad
+CISSP | certification | tech | =CISSP
+CCNA | certification | tech | =CCNA;ccnp
+RHCE | certification | tech | =RHCE;rhcsa;red hat certified
+Certification Azure | certification | tech | azure certification;az-900;az-104;az-305;microsoft certified
+Certification Google Analytics | certification | marketing | google analytics certification;certification google analytics;gaiq
+DSCG | certification | finance | =DSCG;=DCG;expertise comptable;expert-comptable
+CFA | certification | finance | =CFA;chartered financial analyst
+AMF | certification | finance | certification amf
+Permis B | certification | * | permis b;permis de conduire;driving licence;driver's license
+Habilitation électrique | certification | engineering,construction | habilitation électrique;=B1V;=H0B0

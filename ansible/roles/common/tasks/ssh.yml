@@ -1,0 +1,77 @@
+# SSH access. With admin_user set: Ansible's own account (sudo, SSH keys),
+# checked before root's SSH login is closed. Run once as root on a new host
+# by playbooks/bootstrap.yml, then on every run (idempotent).
+- name: Admin account
+  when: admin_user | length > 0
+  block:
+    - name: The sudo package
+      ansible.builtin.apt:
+        name: sudo
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Root's SSH keys (when admin_ssh_keys is empty)
+      ansible.builtin.slurp:
+        src: /root/.ssh/authorized_keys
+      register: root_keys
+      when: admin_ssh_keys | length == 0
+      failed_when: false
+
+    - name: Keys of the admin account
+      ansible.builtin.set_fact:
+        admin_keys: >-
+          {{ admin_ssh_keys if admin_ssh_keys | length > 0
+             else ((root_keys.content | default('') | b64decode).splitlines()
+                   | map('trim') | reject('match', '^(#|$)') | list) }}
+
+    - name: The admin account needs at least one SSH key
+      ansible.builtin.assert:
+        that: admin_keys | length > 0
+        fail_msg: No SSH key for {{ admin_user }}; set admin_ssh_keys, root's login stays open.
+
+    - name: Admin user (no password, key login only)
+      ansible.builtin.user:
+        name: "{{ admin_user }}"
+        shell: /bin/bash
+        password: "!"
+        update_password: always
+
+    - name: Admin SSH keys
+      ansible.posix.authorized_key:
+        user: "{{ admin_user }}"
+        key: "{{ admin_keys | join('\n') }}"
+        exclusive: true
+
+    - name: Admin sudo rights
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/90-{{ admin_user }}
+        content: "{{ admin_user }} ALL=(ALL:ALL) NOPASSWD: ALL\n"
+        mode: "0440"
+        validate: /usr/sbin/visudo -cf %s
+
+    # A fresh connection as the admin user, with sudo: only then is root's
+    # SSH login closed.
+    - name: The admin account logs in and becomes root
+      ansible.builtin.command: id -u
+      vars:
+        ansible_user: "{{ admin_user }}"
+        ansible_become: true
+        ansible_become_method: sudo
+      register: admin_check
+      changed_when: false
+      failed_when: admin_check.stdout != '0'
+
+- name: SSH hardening
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-atscan.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin {{ ssh_permit_root_login }}
+      X11Forwarding no
+      AllowAgentForwarding no
+      MaxAuthTries 3
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload sshd

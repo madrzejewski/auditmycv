@@ -1,0 +1,35 @@
+---
+import Base from "../layouts/Base.astro";
+import PageIntro from "../components/PageIntro.astro";
+import Trends from "../islands/Trends";
+import { breadcrumbs, graph, organization, webPage } from "../lib/seo";
+import { path, siteDict, type Lang } from "../i18n";
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const d = siteDict(lang);
+const tr = d.trends;
+const site = Astro.site!;
+const schema = graph(
+  organization(site),
+  webPage(site, new URL(path("trends", lang), site), lang, tr.title, tr.description),
+  {
+    "@type": "Dataset",
+    name: tr.heading,
+    description: tr.description,
+    url: new URL(path("trends", lang), site).href,
+    isAccessibleForFree: true,
+    creator: { "@id": new URL("/#organization", site).href },
+    distribution: { "@type": "DataDownload", encodingFormat: "application/json", contentUrl: new URL("/api/stats", site).href },
+  },
+  breadcrumbs(site, lang, [{ key: "trends", name: d.nav.trends }]),
+);
+---
+
+<Base lang={lang} route="trends" title={tr.title} description={tr.description} schema={schema}>
+  <PageIntro eyebrow={tr.eyebrow} title={tr.heading} lead={tr.lead} />
+  <Trends lang={lang} client:load />
+  <p class="mt-8 max-w-[52rem] text-small text-muted">{tr.how}</p>
+</Base>

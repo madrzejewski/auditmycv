@@ -1,0 +1,124 @@
+# Development stack: PostgreSQL, API, worker, a runner with the docker
+# sandbox driver, and the website with hot reload. (To simply run the
+# service, use compose.yaml: docker compose up.)
+#   make env                                   # .env with random keys
+#   make analyzer                              # the sandbox image (engine)
+#   docker compose -f compose.dev.yaml up --build     (or: make dev)
+# Open http://localhost:8083 (Astro dev server, hot reload; /api goes to the API).
+# Production-like site (static build served by Caddy) on http://localhost:8084:
+#   docker compose -f compose.dev.yaml --profile prod up --build site
+# Options: --profile monitoring (Prometheus, Grafana), --profile antivirus
+# (ClamAV; set CLAMAV_ADDR and ANTIVIRUS_REQUIRED in .env, see compose/antivirus.yaml).
+#
+# The runner uses the docker sandbox driver here and therefore gets the
+# Docker socket: that is root on the host. Fine on a laptop; in production,
+# runners are separate VMs (see ansible/), with Kata Containers or gVisor.
+name: atscan
+
+include:
+  - compose/monitoring.yaml
+  - compose/antivirus.yaml
+
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: atscan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atscan}
+      POSTGRES_DB: atscan
+    volumes: [ db:/var/lib/postgresql/data ]
+    healthcheck:
+      test: [ "CMD", "pg_isready", "-U", "atscan" ]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: { context: ., target: api, args: { VERSION: dev } }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://atscan:${POSTGRES_PASSWORD:-atscan}@db:5432/atscan?sslmode=disable
+      STORAGE_DIR: /data/uploads
+    volumes: [ uploads:/data/uploads ]
+    read_only: true
+    cap_drop: [ ALL ]
+    security_opt: [ "no-new-privileges:true" ]
+    depends_on: { db: { condition: service_healthy } }
+
+  worker:
+    build: { context: ., target: worker }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://atscan:${POSTGRES_PASSWORD:-atscan}@db:5432/atscan?sslmode=disable
+      STORAGE_DIR: /data/uploads
+    volumes: [uploads:/data/uploads]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: { db: { condition: service_healthy } }
+
+  # A runner, as on a worker VM: no database, no secrets, only its token.
+  # It registers once (token kept in the runner volume), then pulls jobs.
+  # More: docker compose up -d --scale runner=3
+  runner:
+    build: { context: ., target: runner }
+    restart: unless-stopped
+    entrypoint: ["sh", "-c", "runner register && exec runner run"]
+    environment:
+      RUNNER_API_URL: http://api:8080
+      RUNNER_REGISTRATION_TOKEN: ${RUNNER_REGISTRATION_TOKEN:?run make env}
+      RUNNER_TOKEN_FILE: /var/lib/atscan-runner/runner.json
+      # Engine images held by this runner (several versions can coexist).
+      RUNNER_IMAGES: ${RUNNER_IMAGES:-atscan-analyzer:2.2.1}
+      RUNNER_SLOTS: "2"
+      RUNNER_LABELS: zone=local,driver=docker
+      SANDBOX_DRIVER: docker
+      SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
+      CLAMAV_ADDR: ${CLAMAV_ADDR:-}
+    volumes:
+      - runner:/var/lib/atscan-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+      - clamav_socket:/run/clamav
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 90s # drains: finishes the analyses in progress
+    depends_on: [api]
+
+  # Website, development mode: the sources are mounted, edits reload the page.
+  web:
+    build: { context: ./web, target: dev }
+    environment:
+      API_URL: http://api:8080
+      SITE_URL: ${PUBLIC_URL:-http://localhost:8083}
+      PUBLIC_DONATE_URL: ${PUBLIC_DONATE_URL:-}
+      PUBLIC_REPO_URL: ${PUBLIC_REPO_URL:-}
+      WATCH_POLLING: "true"
+    volumes:
+      - ./web:/app
+      - web_node_modules:/app/node_modules
+    ports: [ "8083:4321" ]
+    depends_on: [api]
+
+  # Website as in production: static build + Caddy, /api proxied to the API.
+  site:
+    profiles: [prod]
+    build:
+      context: ./web
+      target: serve
+      args:
+        SITE_URL: "${PUBLIC_URL:-http://localhost:8084}"
+        PUBLIC_DONATE_URL: "${PUBLIC_DONATE_URL:-}"
+        PUBLIC_REPO_URL: "${PUBLIC_REPO_URL:-}"
+    environment: { API_UPSTREAM: "api:8080" }
+    ports: [ "8084:8080" ]
+    read_only: true
+    tmpfs: [ /data, /config ]
+    cap_drop: [ ALL ]
+    security_opt: [ "no-new-privileges:true" ]
+    depends_on: [api]
+
+volumes:
+  web_node_modules:
+  db:
+  uploads:
+  runner:

@@ -1,0 +1,22 @@
+# Secrets: never published. Only the example is.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+key.txt
+# Real Ansible inventories and vaults (only the example is published).
+ansible/inventories/*
+!ansible/inventories/example/
+ansible/inventories/example/group_vars/all/vault.yml
+ansible/.collections/
+ansible/.venv/
+# Build outputs and dependencies.
+backend/api
+backend/worker
+backend/runner
+web/node_modules/
+web/dist/
+web/.astro/
+openresume-adapter/out/
+__pycache__/

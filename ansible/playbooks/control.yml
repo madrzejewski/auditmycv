@@ -1,0 +1,33 @@
+# Control plane: PostgreSQL, API + website, control worker, Caddy (TLS).
+- name: Database
+  hosts: db
+  roles:
+    - role: common
+    - role: docker
+    - role: node_exporter
+    - role: postgres
+
+- name: API, worker, proxy (and optional registry)
+  hosts: control
+  pre_tasks:
+    # Grafana is published by this host's Caddy when monitoring runs here,
+    # only to admin_cidrs (and behind Grafana's own login).
+    - name: Caddy site for Grafana
+      ansible.builtin.set_fact:
+        caddy_extra_sites: "{{ caddy_extra_sites | default([]) + [grafana_site] }}"
+      vars:
+        grafana_site: |
+          {{ grafana_domain }} {
+          	@outsider not remote_ip {{ admin_cidrs | join(' ') }}
+          	respond @outsider 403
+          	reverse_proxy atscan-grafana:3000
+          }
+      when: inventory_hostname in groups['monitoring'] | default([]) and grafana_domain | default('') | length > 0
+  roles:
+    - role: common
+    - role: docker
+    - role: node_exporter
+    - role: registry
+      when: inventory_hostname in groups['registry']
+    - role: caddy
+    - role: atscan_control

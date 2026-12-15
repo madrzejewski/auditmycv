@@ -1,0 +1,12 @@
+# Copy to vault.yml (same folder), fill, then: ansible-vault encrypt vault.yml
+# Never commit vault.yml unencrypted.
+vault_registry_password: "change-me"
+vault_postgres_password: "change-me-long-random"
+vault_ip_hash_key: "base64 of 32 random bytes (openssl rand -base64 32)"
+vault_storage_key: "base64 of 32 random bytes (openssl rand -base64 32)"
+vault_runner_registration_token: "openssl rand -hex 32"
+vault_anthropic_api_key: ""
+vault_smtp_password: ""
+vault_atscan_admin_password: ""           # 12+ characters; only used with atscan_admin_email
+vault_grafana_admin_password: "change-me-long-random"
+vault_alertmanager_smtp_password: ""

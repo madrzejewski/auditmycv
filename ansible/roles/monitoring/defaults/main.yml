@@ -1,0 +1,16 @@
+monitoring_dir: /srv/atscan/monitoring
+# The repository's monitoring/ folder (alert rules, Grafana dashboards).
+monitoring_src: "{{ playbook_dir }}/../../monitoring"
+prometheus_image: docker.io/prom/prometheus:v3.5.0
+alertmanager_image: docker.io/prom/alertmanager:v0.28.1
+grafana_image: docker.io/grafana/grafana:12.1.0
+blackbox_image: docker.io/prom/blackbox-exporter:v0.27.0
+prometheus_retention: 30d
+grafana_domain: ""
+alert_email_to: ""
+alert_smtp_host: ""
+alert_smtp_port: 587
+alert_smtp_username: ""
+alert_smtp_from: "alerts@example.com"
+alert_webhook_url: ""
+blackbox_targets: []

@@ -1,0 +1,4 @@
+postgres_image: docker.io/library/postgres:17-alpine
+postgres_data_dir: /srv/atscan/postgres
+postgres_backup_dir: /srv/atscan/backups
+postgres_backup_keep_days: 14

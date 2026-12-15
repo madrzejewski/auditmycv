@@ -1,0 +1,8 @@
+# A private registry (CNCF distribution). Alternatives that need no extra
+# service: the container registry of Gitea/Forgejo, or GHCR.
+registry_image: docker.io/library/registry:2
+registry_dir: /srv/atscan/registry
+registry_domain: "registry.{{ atscan_domain }}"
+# Accounts: a CI push account and a pull-only deploy account.
+# registry_users: [{name: ci, password: "..."}, {name: deploy, password: "..."}]
+registry_users: []

@@ -1,7 +1,7 @@
 # --- versions: what gets deployed ---------------------------------------------
 # Application images (api, worker, runner) share one version. Bump it, then
 # run playbooks/site.yml: the control plane is recreated, runners roll.
-atscan_version: "1.0.0"
+atscan_version: "1.0.1"
 # Analysis engine versions kept on every runner (old ones for running jobs and
 # comparisons, the newest is what new analyses use). Publish a new one with
 # playbooks/release-engine.yml.
@@ -9,10 +9,10 @@ atscan_engines:
   - "2.2.2"
 
 # --- images -----------------------------------------------------------------------
-registry_host: registry.example.com          # a Gitea/Forgejo, GHCR or self-hosted registry
-registry_namespace: atscan
+registry_host: ghcr.io
+registry_namespace: madrzejewski
 registry_image_prefix: "{{ registry_host }}/{{ registry_namespace }}"
-registry_username: deploy                     # read-only pull account on runners
+registry_username: madrzejewski  # GitHub account used to pull private packages
 # registry_password: in vault.yml
 
 # --- public site -------------------------------------------------------------------------

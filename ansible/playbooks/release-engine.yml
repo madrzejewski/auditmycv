@@ -1,12 +1,13 @@
 # Release a new analysis engine version:
-#   1. build and push the image:   make release-engine REGISTRY=registry.example.com/atscan
+#   1. build and push the image:   push a version tag to GitHub or run make release-engine
 #   2. add the version to atscan_engines (group_vars/all/main.yml)
-#   3. ansible-playbook playbooks/release-engine.yml -e engine_version=2.2.1 -e "engine_changelog='...'"
+#   3. ansible-playbook playbooks/release-engine.yml -e engine_version=2.2.2 -e "engine_changelog='...'"
 #
 # Order matters: every runner gets the image first, then the version is
 # published (from then on new analyses use it, and users can refresh their
 # reports). No job ever waits for an engine that no runner has.
 - name: Check the release
+  any_errors_fatal: true
   hosts: control[0]
   gather_facts: false
   tasks:
@@ -16,6 +17,7 @@
         fail_msg: "add {{ engine_version }} to atscan_engines first"
 
 - name: Runners get the new engine
+  any_errors_fatal: true
   hosts: runners
   serial: "{{ runner_serial | default('50%') }}"
   tasks:

@@ -1,8 +1,17 @@
+- name: Check pull credentials for a private registry
+  tags: [prefetch]
+  ansible.builtin.assert:
+    that: registry_password | default('') | length > 0
+    fail_msg: Set vault_ghcr_read_token in the inventory vault, or set registry_username to an empty string for public images.
+  when: registry_username | default('') | length > 0
+
 - name: Registry login (pull-only account)
+  tags: [prefetch]
   community.docker.docker_login:
     registry_url: "{{ registry_host }}"
     username: "{{ registry_username }}"
     password: "{{ registry_password }}"
+  when: registry_username | default('') | length > 0
   no_log: true
 
 # Owned by the runner's non-root user: it reads its token file there.
@@ -23,10 +32,12 @@
     mode: "0700"
 
 - name: Pull the runner image
+  tags: [prefetch]
   community.docker.docker_image_pull:
     name: "{{ runner_image }}"
 
 - name: Pull the engine images
+  tags: [prefetch]
   community.docker.docker_image_pull:
     name: "{{ runner_engine_image }}:{{ item }}"
   loop: "{{ runner_engines }}"

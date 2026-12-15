@@ -17,7 +17,7 @@ keys: ## print random IP_HASH_KEY and STORAGE_KEY
 ENGINE_VERSION := $(shell cat analyzer/VERSION)
 
 analyzer: ## build the analysis engine image (atscan-analyzer:<analyzer/VERSION>)
-	docker build -f analyzer/Dockerfile --target engine --build-arg "ENGINE_VERSION=$$ENGINE_VERSION" \
+	docker build -f analyzer/Dockerfile --target engine --label "org.opencontainers.image.source=$$SOURCE_URL" --build-arg "ENGINE_VERSION=$$ENGINE_VERSION" \
 		-t "atscan-analyzer:$$ENGINE_VERSION" -t atscan-analyzer:latest .
 
 test: ## unit tests: Go (vet + tests) and the analyzer's Python rules
@@ -69,14 +69,16 @@ dev-web: ## Astro dev server on :8083 (docker compose), /api proxied to the API
 ifeq ($(origin VERSION),undefined)
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 endif
-REGISTRY ?= registry.example.com/atscan
+REGISTRY ?= ghcr.io/madrzejewski
+SOURCE_URL ?= https://github.com/madrzejewski/auditmycv
 # The site's canonical URLs, sitemap and Open Graph links are written at build time.
-SITE_URL ?= https://atscan.example.com
+SITE_URL ?= https://auditmycv.com
 PUBLIC_DONATE_URL ?=
-PUBLIC_REPO_URL ?=
+PUBLIC_REPO_URL ?= https://github.com/madrzejewski/auditmycv
 
 # Keep release settings as literal arguments when they cross Make and the shell.
 override export VERSION := $(value VERSION)
+override export SOURCE_URL := $(value SOURCE_URL)
 override export REGISTRY := $(value REGISTRY)
 override export SITE_URL := $(value SITE_URL)
 override export PUBLIC_DONATE_URL := $(value PUBLIC_DONATE_URL)
@@ -85,16 +87,16 @@ override export ENGINE_VERSION := $(value ENGINE_VERSION)
 
 images: ## build the api, worker, runner and web images, tagged $(REGISTRY)/...:$(VERSION)
 	for t in api worker runner; do \
-		docker build --target "$$t" --build-arg "VERSION=$$VERSION" -t "$$REGISTRY/atscan-$$t:$$VERSION" . || exit 1; \
+		docker build --target "$$t" --label "org.opencontainers.image.source=$$SOURCE_URL" --build-arg "VERSION=$$VERSION" -t "$$REGISTRY/atscan-$$t:$$VERSION" . || exit 1; \
 	done
-	docker build --target serve --build-arg "SITE_URL=$$SITE_URL" --build-arg "PUBLIC_DONATE_URL=$$PUBLIC_DONATE_URL" \
+	docker build --target serve --label "org.opencontainers.image.source=$$SOURCE_URL" --build-arg "SITE_URL=$$SITE_URL" --build-arg "PUBLIC_DONATE_URL=$$PUBLIC_DONATE_URL" \
 		--build-arg "PUBLIC_REPO_URL=$$PUBLIC_REPO_URL" -t "$$REGISTRY/atscan-web:$$VERSION" ./web
 
 push: images ## push the app images
 	for t in api worker runner web; do docker push "$$REGISTRY/atscan-$$t:$$VERSION" || exit 1; done
 
 release-engine: analyzer ## push the engine image; refuses to overwrite a published version
-	@state=$$(sh .gitea/engine-tag-state.sh "$$REGISTRY/atscan-analyzer:$$ENGINE_VERSION") || exit 1; \
+	@state=$$(sh scripts/release/engine-tag-state.sh "$$REGISTRY/atscan-analyzer:$$ENGINE_VERSION") || exit 1; \
 	if [ "$$state" = present ]; then \
 		echo "engine $$ENGINE_VERSION already published: bump analyzer/VERSION (reports must stay traceable)"; exit 1; fi
 	docker tag "atscan-analyzer:$$ENGINE_VERSION" "$$REGISTRY/atscan-analyzer:$$ENGINE_VERSION"

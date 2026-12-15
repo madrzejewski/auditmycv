@@ -156,7 +156,10 @@ For a public service, [ansible/](ansible/) deploys:
 In this mode the daily limits apply: 10 analyses a day without an account, 50 with one, 20 AI analyses (verified
 email) and per-network caps ([backend/internal/api/limits.go](backend/internal/api/limits.go)).
 
-Read [docs/INFRA.md](docs/INFRA.md) (architecture, runners, engine versions, Ansible),
+GitHub Actions publishes versioned images to GHCR. Follow the [release instructions](docs/INFRA.md#publishing-from-github)
+and the [production upgrade procedure](docs/INFRA.md#upgrading-an-existing-installation) to deploy them.
+
+See also [docs/INFRA.md](docs/INFRA.md) (architecture, runners, engine versions, Ansible),
 [docs/SECURITY.md](docs/SECURITY.md) (threat model, sandbox, AI, production checklist) and
 [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) (health, status page, metrics, alerts).
 

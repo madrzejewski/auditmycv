@@ -18,7 +18,7 @@ ENV ASTRO_TELEMETRY_DISABLED=1
 ARG SITE_URL=http://localhost:8083
 # Donation and source-code links (empty: hidden), written into the pages.
 ARG PUBLIC_DONATE_URL=
-ARG PUBLIC_REPO_URL=
+ARG PUBLIC_REPO_URL=https://github.com/madrzejewski/auditmycv
 ENV SITE_URL=${SITE_URL} PUBLIC_DONATE_URL=${PUBLIC_DONATE_URL} PUBLIC_REPO_URL=${PUBLIC_REPO_URL}
 COPY . .
 RUN npm test && npm run build

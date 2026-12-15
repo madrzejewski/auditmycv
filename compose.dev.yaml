@@ -93,7 +93,7 @@ services:
       API_URL: http://api:8080
       SITE_URL: ${PUBLIC_URL:-http://localhost:8083}
       PUBLIC_DONATE_URL: ${PUBLIC_DONATE_URL:-}
-      PUBLIC_REPO_URL: ${PUBLIC_REPO_URL:-}
+      PUBLIC_REPO_URL: ${PUBLIC_REPO_URL-https://github.com/madrzejewski/auditmycv}
       WATCH_POLLING: "true"
     volumes:
       - ./web:/app
@@ -110,7 +110,7 @@ services:
       args:
         SITE_URL: "${PUBLIC_URL:-http://localhost:8084}"
         PUBLIC_DONATE_URL: "${PUBLIC_DONATE_URL:-}"
-        PUBLIC_REPO_URL: "${PUBLIC_REPO_URL:-}"
+        PUBLIC_REPO_URL: "${PUBLIC_REPO_URL-https://github.com/madrzejewski/auditmycv}"
     environment: { API_UPSTREAM: "api:8080" }
     ports: [ "${BIND_ADDRESS:-127.0.0.1}:8084:8080" ]
     read_only: true

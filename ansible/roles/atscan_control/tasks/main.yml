@@ -1,14 +1,24 @@
 - name: Check production email delivery before replacing the API
+  tags: [prefetch]
   ansible.builtin.assert:
     that: smtp_host | default('') | trim | length > 0
     fail_msg: Set smtp_host in the control inventory before deploying the production API.
   when: atscan_env == 'prod'
 
+- name: Check pull credentials for a private registry
+  tags: [prefetch]
+  ansible.builtin.assert:
+    that: registry_password | default('') | length > 0
+    fail_msg: Set vault_ghcr_read_token in the inventory vault, or set registry_username to an empty string for public images.
+  when: registry_username | default('') | length > 0
+
 - name: Registry login
+  tags: [prefetch]
   community.docker.docker_login:
     registry_url: "{{ registry_host }}"
     username: "{{ registry_username }}"
     password: "{{ registry_password }}"
+  when: registry_username | default('') | length > 0
   no_log: true
 
 - name: Config directory
@@ -35,6 +45,7 @@
   no_log: true
 
 - name: Pull images
+  tags: [prefetch]
   community.docker.docker_image_pull:
     name: "{{ item }}"
   loop: ["{{ atscan_api_image }}", "{{ atscan_worker_image }}", "{{ atscan_web_image }}"]

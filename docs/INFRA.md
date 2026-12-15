@@ -39,7 +39,7 @@ hostile PDFs, and nothing else.
 
 ## Runners: the pull model
 
-Like GitLab or Gitea runners, an analysis machine **registers once**, then **pulls** its jobs.
+An analysis machine **registers once**, then **pulls** its jobs from the API.
 
 1. **Registration**: the runner presents `RUNNER_REGISTRATION_TOKEN` (a shared secret, in the Ansible vault) to
    `POST /runner/v1/register` and gets **its own token** (only its SHA-256 is stored). The file
@@ -129,8 +129,8 @@ keep their PDF: it has to be uploaded again.
 
 ```bash
 echo 2.3.0 > analyzer/VERSION && $EDITOR analyzer/CHANGELOG.md
-make release-engine REGISTRY=registry.example.com/atscan     # refuses to overwrite a published version
-# inventory: atscan_engines: ["2.2.1", "2.3.0"]
+make release-engine REGISTRY=ghcr.io/madrzejewski     # refuses to overwrite a published version
+# inventory: atscan_engines: ["2.2.2", "2.3.0"]
 ansible-playbook playbooks/release-engine.yml -e engine_version=2.3.0 -e "engine_changelog='Table extraction'"
 ```
 
@@ -155,31 +155,38 @@ says so and offers to **refresh them all** with the current version, for a like-
 | `atscan-runner` | the runners' agent (+ Docker CLI) | `atscan_version` |
 | `atscan-analyzer` | the engine (Python, poppler, Java/Tika, Node/OpenResume) | `analyzer/VERSION`, **immutable** |
 
-**Registry**: any private OCI registry works. In order of simplicity:
+GitHub Actions publishes these five images under `ghcr.io/madrzejewski`. Each image carries the source
+repository label. A fork's workflow uses its own GitHub owner as the registry namespace. Override
+`registry_namespace` in its Ansible inventory accordingly.
 
-1. the **container registry of Gitea/Forgejo**, if you have one (nothing more to run);
-2. **GHCR** (GitHub Container Registry);
-3. the provided `registry` role (CNCF distribution behind Caddy, htpasswd accounts).
+### Publishing from GitHub
 
-Two accounts: a **push** account for CI, a read-only **pull** account for the machines (the one in the Ansible
-vault). Deployments use **versioned tags, never `latest`**; the digest actually run is recorded with each
-analysis.
+Enable GitHub Actions on the repository and allow the official checkout and Go setup actions. The workflow
+requests `contents: read` and grants `packages: write` to the publication job. GitHub supplies its
+short-lived `GITHUB_TOKEN`. Optional repository **Actions variables** are `SITE_URL`, `PUBLIC_DONATE_URL`
+and `PUBLIC_REPO_URL`. The defaults use `https://auditmycv.com` and link to the current GitHub repository.
 
-The release job checks the engine tag before pushing. If multiple publishers have write access, enforce
-immutable engine tags in the registry to prevent two concurrent pushes from replacing the same version.
-
-**Update the application**: tag the release (`git tag v1.1.0 && git push gitea v1.1.0`); the Gitea workflow
-[.gitea/workflows/release.yml](../.gitea/workflows/release.yml) builds and pushes the images (and a new engine
-version, if any). Without CI, from your machine:
+Pull requests and pushes to `main` run the tests. A version tag also publishes the application images after
+the tests pass. The engine is published when its own version is missing. To publish the security update from
+the public checkout, push the reviewed workflow and tag that commit:
 
 ```bash
-make push VERSION=1.1.0 REGISTRY=registry.example.com/atscan
-# inventory: atscan_version: "1.1.0"
-ansible-playbook playbooks/site.yml --ask-vault-pass
+git push origin main
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
-The control plane is recreated (migrations run when the API starts, under a lock), then the runners are
-replaced 25 % at a time, each finishing the analyses in hand.
+Wait for **Actions → Test and publish images → publish** to succeed before running Ansible. You can also use
+**Run workflow** to publish an explicit application version from the selected ref. The public Git repository
+contains the release workflow and example inventory. SSH, SMTP, database and Vault credentials belong on
+the deployment machine. [Release workflow](../.github/workflows/release.yml)
+
+GHCR creates new packages as private by default. For private images, give the deployment account read
+access to the five packages. In the private inventory, set `registry_username` to that GitHub login and
+store a GitHub **personal access token (classic)** with only `read:packages` as `vault_ghcr_read_token` in
+the encrypted vault. For anonymous pulls, explicitly make all five packages public and set
+`registry_username: ""` in the inventory.
+[GitHub Container Registry documentation](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
 
 ### Upgrading an existing installation
 
@@ -193,9 +200,45 @@ a new password. The Ansible control role runs `create-admin` with the configured
 administrator. For other administrators, request a fresh email link or run `/api create-admin EMAIL -` in
 the API container and supply the intended password on standard input.
 
-On the public deployment, distribute engine `2.2.2` to the runners and publish it with the release-engine
-playbook before retiring `2.2.1`. Existing reports keep their original engine version.
-Review access to older proxy and application logs and apply your retention policy to those copies.
+For the production upgrade from app **1.0.0** and engine **2.2.1**, set `atscan_version: "1.0.1"`,
+`atscan_engines: ["2.2.2"]` and the GHCR namespace in the existing inventory. Keep the existing Vault
+password, database, storage keys and runner registrations. From the project root on the deployment machine:
+
+```bash
+cd ansible
+export ANSIBLE_INVENTORY="$PWD/inventories/prod/hosts.yml"
+export ANSIBLE_VAULT_PASSWORD_FILE="$PWD/inventories/prod/.vault-pass"
+ansible-galaxy collection install -r requirements.yml
+ansible-vault edit inventories/prod/group_vars/all/vault.yml  # add vault_ghcr_read_token for private pulls
+ansible-playbook playbooks/site.yml --tags prefetch
+ansible-playbook playbooks/ops.yml --tags status
+```
+
+The prefetch step checks the SMTP host setting, logs in for private images and pulls all five image types on
+the machines that use them. It leaves the running services available. Confirm that a real sign-in email arrives,
+then start a maintenance window, pause new uploads, and allow running analyses to finish. Run each step after the
+previous one succeeds:
+
+```bash
+(
+  set -e
+  ansible runners -b -m command -a 'docker stop --time 90 atscan-runner'
+  ansible control -b -m command -a 'docker stop atscan-api atscan-worker'
+  ansible-playbook playbooks/ops.yml --tags backup
+  ansible-playbook playbooks/control.yml
+  ansible-playbook playbooks/release-engine.yml -e engine_version=2.2.2
+  ansible-playbook playbooks/ops.yml --tags retire -e engine_version=2.2.1
+  ansible-playbook playbooks/ops.yml --tags health,status
+)
+```
+
+The backup task saves a new mode-0600 dump on the database host, reads the full archive with `pg_restore`
+and prints its path. Keep a copy with your deployment backups. The control playbook applies the database
+migrations and proxy changes. The engine playbook updates the
+runner and Docker guard, then publishes the new engine to the API. Retiring the old version moves its
+queued analyses to the current engine. Existing reports retain their recorded version. Before reopening
+uploads, check that the runner is online, sign in and analyze a test PDF. Review access and retention for
+logs collected before the upgrade.
 
 On an existing local Compose install, let queued and running analyses finish before replacing the runner.
 When using `compose.dev.yaml`, set `AUTO_PUBLISH_ENGINES=true` in the existing development `.env`,

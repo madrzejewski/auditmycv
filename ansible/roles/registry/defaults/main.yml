@@ -1,5 +1,4 @@
-# A private registry (CNCF distribution). Alternatives that need no extra
-# service: the container registry of Gitea/Forgejo, or GHCR.
+# Optional self-hosted registry. The GitHub release workflow publishes to GHCR.
 registry_image: docker.io/library/registry:2
 registry_dir: /srv/atscan/registry
 registry_domain: "registry.{{ atscan_domain }}"

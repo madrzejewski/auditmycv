@@ -3,6 +3,7 @@
 #   ansible-playbook playbooks/ops.yml -t health   containers' health and the public /status
 #   ansible-playbook playbooks/ops.yml -t disable -e runner=atscan-runner-2
 #   ansible-playbook playbooks/ops.yml -t retire  -e engine_version=1.0.0
+#   ansible-playbook playbooks/ops.yml -t backup  save and verify a pre-upgrade dump on the database host
 - name: Operations
   hosts: control[0]
   gather_facts: false
@@ -58,3 +59,29 @@
         argv: [docker, exec, atscan-api, /api, engine, retire, "{{ engine_version }}"]
       changed_when: true
       tags: [retire, never]
+
+- name: Pre-upgrade database backup
+  hosts: db
+  gather_facts: false
+  tags: [backup, never]
+  tasks:
+    - name: Save a separate dump and read it back with the database image
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        dump=$(mktemp --suffix=.dump "$BACKUP_DIR/atscan-pre-upgrade-XXXXXXXX")
+        if docker exec atscan-postgres pg_dump -U atscan -Fc atscan > "$dump" &&
+           docker exec -i atscan-postgres pg_restore --file=/dev/null < "$dump"; then
+          printf '%s\n' "$dump"
+        else
+          rm -f -- "$dump"
+          exit 1
+        fi
+      environment:
+        BACKUP_DIR: "{{ postgres_backup_dir | default('/srv/atscan/backups') }}"
+      register: upgrade_dump
+      changed_when: true
+
+    - name: Show the verified backup path
+      ansible.builtin.debug:
+        msg: "{{ upgrade_dump.stdout }}"

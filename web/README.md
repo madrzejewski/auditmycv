@@ -86,7 +86,7 @@ Rules:
 | --- | --- |
 | `SITE_URL` | public URL: canonicals, sitemap, Open Graph |
 | `PUBLIC_DONATE_URL` | "Donate" link (footer, About, end of report); empty: hidden |
-| `PUBLIC_REPO_URL` | link to the source code; empty: hidden |
+| `PUBLIC_REPO_URL` | source link. Compose and the Docker build default to the public GitHub repository. Set an empty value to hide it. |
 
 ## Good to know
 

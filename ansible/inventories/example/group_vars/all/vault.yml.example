@@ -1,6 +1,6 @@
 # Copy to vault.yml (same folder), fill, then: ansible-vault encrypt vault.yml
 # Never commit vault.yml unencrypted.
-vault_registry_password: "change-me"
+vault_ghcr_read_token: ""              # GitHub classic PAT, read:packages for private images
 vault_postgres_password: "change-me-long-random"
 vault_ip_hash_key: "base64 of 32 random bytes (openssl rand -base64 32)"
 vault_storage_key: "base64 of 32 random bytes (openssl rand -base64 32)"

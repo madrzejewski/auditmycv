@@ -1,0 +1,97 @@
+name: Test and publish images
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Application image version (e.g. 1.0.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: atscan_test
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4dc6199c7b1a012772edbd06daecab0f50c9053c # v6.1.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Install PDF utilities
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends poppler-utils
+      - name: Run tests with PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgres://postgres:ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/atscan_test?sslmode=disable
+        run: make test
+      - name: Test and build the website
+        run: make web
+
+  publish:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-images
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set image version and namespace
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version=$(sh scripts/release/release-version.sh "${INPUT_VERSION:-${GITHUB_REF_NAME#v}}")
+          printf 'VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          printf 'REGISTRY=ghcr.io/%s\n' "${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+          printf 'SOURCE_URL=%s/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: Publish application images
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://auditmycv.com' }}
+          PUBLIC_REPO_URL: ${{ vars.PUBLIC_REPO_URL || format('{0}/{1}', github.server_url, github.repository) }}
+          PUBLIC_DONATE_URL: ${{ vars.PUBLIC_DONATE_URL }}
+        run: make push
+      - name: Publish the engine when its version is new
+        run: |
+          engine="$REGISTRY/atscan-analyzer:$(cat analyzer/VERSION)"
+          state=$(sh scripts/release/engine-tag-state.sh "$engine")
+          if [ "$state" = missing ]; then
+            make release-engine
+          else
+            echo "$engine is already published"
+          fi
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io

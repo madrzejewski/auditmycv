@@ -2,7 +2,6 @@ package api
 
 import (
 	"encoding/json"
-	"regexp"
 	"time"
 
 	"atscan/internal/ai"
@@ -124,59 +123,22 @@ func (s *Server) viewScan(sc *store.Scan) *scanView {
 	return v
 }
 
-func first(items []string, n int) []string {
-	if n <= 0 {
-		return nil
-	}
-	if len(items) > n {
-		return items[:n]
-	}
-	return items
-}
-
-// --- public share view ----------------------------------------------------------
-
-var (
-	emailRe = regexp.MustCompile(`[\w.+-]+@[\w-]+(?:\.[\w-]+)+`)
-	phoneRe = regexp.MustCompile(`\+?\d[\d .()/-]{7,}\d`)
-	urlRe   = regexp.MustCompile(`(?i)\b(?:https?://|www\.)\S+`)
-)
-
-// redact removes what could identify or contact the candidate.
-func redact(s string, t shareText) string {
-	s = emailRe.ReplaceAllString(s, "[email]")
-	s = phoneRe.ReplaceAllString(s, t.Phone)
-	return urlRe.ReplaceAllString(s, t.Link)
-}
-
+// The public view contains only measurements and text from our own catalogue.
+// Stored reports (including older engine versions) and model output are private.
 type publicFinding struct {
 	Level  string
 	Title  string
 	Detail string
 }
-
-// publicView is the shared report: no file name, no extracted text, no
-// samples, contact details removed from every remaining string.
 type publicView struct {
-	NoIndex   bool // AI text withheld (injection attempt): not for search engines
-	Slug      string
-	URL       string
-	Score     int
-	Verdict   string
-	Pages     int
-	Counts    map[string]int
-	Findings  []publicFinding
-	Headline  string
-	Summary   string
-	Seniority string
-	Skills    []string
-	Keywords  []string
-	JobTitle  string
-	Match     *int
-	KwScore   *int
-	Matched   []string
-	Missing   []string
-	SharedAt  time.Time
+	NoIndex  bool
+	URL      string
+	Score    int
+	Pages    int
+	Counts   map[string]int
+	Findings []publicFinding
+	Match    *int
+	SharedAt time.Time
 }
 
 func (s *Server) publicScan(sc *store.Scan, t shareText) *publicView {
@@ -185,53 +147,38 @@ func (s *Server) publicScan(sc *store.Scan, t shareText) *publicView {
 		return nil
 	}
 	pv := &publicView{
-		Slug: *sc.ShareSlug, URL: s.cfg.PublicURL + "/r/" + *sc.ShareSlug,
-		Score: rep.Score, Verdict: rep.Verdict, Pages: rep.Pages, Counts: rep.Counts,
+		URL: s.cfg.PublicURL + "/r/" + *sc.ShareSlug, Score: rep.Score, Pages: rep.Pages,
+		Counts: map[string]int{},
+	}
+	for level := range t.Levels {
+		pv.Counts[level] = rep.Counts[level]
 	}
 	if sc.SharedAt != nil {
 		pv.SharedAt = *sc.SharedAt
 	}
 	for _, f := range rep.Findings {
-		// The engine writes English; the code gives the sentence in the
-		// page's language (same texts as the report page).
-		title, detail := f.Title, f.Detail
-		if tt, a, ok := report.TranslateFinding(t.Lang, f.Code, f.Params); ok {
-			title, detail = tt, a
+		if _, ok := t.Levels[f.Level]; !ok {
+			continue
 		}
-		pv.Findings = append(pv.Findings, publicFinding{Level: f.Level, Title: redact(title, t), Detail: redact(detail, t)})
+		title, detail, ok := report.PublicFinding(t.Lang, f.Code)
+		if ok {
+			pv.Findings = append(pv.Findings, publicFinding{Level: f.Level, Title: title, Detail: detail})
+		}
 	}
-	// A document that tried to steer the AI does not get its AI text
-	// published on our domain, and the page is not indexed (SEO spam,
-	// phishing text written by a manipulated model).
-	var cv ai.CVAnalysis
-	var job ai.JobAnalysis
-	cvOK := len(sc.AICV) > 0 && json.Unmarshal(sc.AICV, &cv) == nil
-	jobOK := len(sc.AIJob) > 0 && json.Unmarshal(sc.AIJob, &job) == nil
-	if (cvOK && cv.InjectionDetected) || (jobOK && job.InjectionDetected) {
+	var cv, job struct {
+		InjectionDetected bool `json:"injection_detected"`
+	}
+	_ = json.Unmarshal(sc.AICV, &cv)
+	_ = json.Unmarshal(sc.AIJob, &job)
+	if cv.InjectionDetected || job.InjectionDetected {
 		pv.NoIndex = true
 		return pv
 	}
-	if cvOK {
-		pv.Headline, pv.Summary, pv.Seniority = redact(cv.Headline, t), redact(cv.Summary, t), cv.Seniority
-		pv.Skills = redactAll(first(cv.HardSkills, 20), t)
-		pv.Keywords = redactAll(first(cv.Keywords, 30), t)
+	var match struct {
+		Score *int `json:"score"`
 	}
-	if jobOK {
-		pv.JobTitle = redact(job.Title, t)
-	}
-	var m matchView
-	if len(sc.Match) > 0 && json.Unmarshal(sc.Match, &m) == nil {
-		pv.Match, pv.KwScore = &m.Score, &m.KeywordScore
-		pv.Matched = redactAll(first(append(m.MustFound, m.NiceFound...), 20), t)
-		pv.Missing = redactAll(first(append(m.MustMissing, m.NiceMissing...), 20), t)
+	if json.Unmarshal(sc.Match, &match) == nil && match.Score != nil && *match.Score >= 0 && *match.Score <= 100 {
+		pv.Match = match.Score
 	}
 	return pv
-}
-
-func redactAll(items []string, t shareText) []string {
-	out := make([]string, len(items))
-	for i, it := range items {
-		out[i] = redact(it, t)
-	}
-	return out
 }

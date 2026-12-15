@@ -39,6 +39,7 @@ manifest = {
         "pypdf": pypdf.__version__,
         "tika": cmd_version(["java", "-jar", "/opt/tika/tika-app.jar", "--version"], r"Apache Tika (\S+)"),
         "java": cmd_version(["java", "-version"], r'version "([^"]+)"'),
+        "pdfjs-dist": pathlib.Path("/opt/openresume/source/PDFJS_VERSION").read_text().strip(),
         "openresume": (pathlib.Path("/opt/openresume/source/OPENRESUME_COMMIT").read_text().strip()[:12]),
         "node": cmd_version(["node", "--version"], r"v(\S+)"),
         "python": sys.version.split()[0],

@@ -35,7 +35,10 @@ Settings, through environment variables:
   production Caddy on 8084).
 
 `test_attacks.py` triggers the rate limits on purpose (sign-in, captcha, account lockout): wait about ten minutes
-between two runs, or restart the API. `test_admin.py` and `test_injection.py` use the admin command of the `api`
-container (`docker compose exec api /api …`).
+between two runs, or restart the API. Account fixtures use the local Compose database and API administrator
+command. The dedicated Go integration test uses a test mailbox and a fresh PostgreSQL database to check the
+signup, email confirmation, report import and revocation flows. It runs with `TEST_DATABASE_URL` set to a
+disposable PostgreSQL instance whose role can create databases (`go test ./internal/api -run TestAccountProofs`
+from `backend`).
 
 Never run them against production: they create accounts, upload booby-trapped PDFs and block IP addresses.

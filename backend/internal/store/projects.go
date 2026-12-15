@@ -68,31 +68,20 @@ func (s *Store) RenameProject(ctx context.Context, id, userID, name string) erro
 	return err
 }
 
-// DeleteProject removes the project; its scans stay, outside any project.
-// DeleteProject removes the project; its reports stay, out of any project,
-// and get back their own deletion date (a shared sibling no longer keeps them).
+// DeleteProject detaches its reports and restores their individual retention dates.
 func (s *Store) DeleteProject(ctx context.Context, id, userID string, retention time.Duration) error {
-	rows, err := s.Pool.Query(ctx, `SELECT id::text FROM scans WHERE project_id = $1 AND user_id = $2`, id, userID)
-	if err != nil {
-		return err
-	}
-	scanIDs, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	tag, err := s.Pool.Exec(ctx, `DELETE FROM projects WHERE id = $1 AND user_id = $2`, id, userID)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	for _, sid := range scanIDs {
-		if err := s.RecomputeExpiry(ctx, sid, retention); err != nil {
+	return s.retentionTx(ctx, userID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE scans SET expires_at = CASE WHEN keep OR share_slug IS NOT NULL
+			THEN NULL ELSE created_at + $3::interval END WHERE project_id = $1 AND user_id = $2`, id, userID, retention.String())
+		if err != nil {
 			return err
 		}
-	}
-	return nil
+		tag, err := tx.Exec(ctx, `DELETE FROM projects WHERE id = $1 AND user_id = $2`, id, userID)
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 }
 
 // ProjectScans returns the versions of a project, oldest first.
@@ -120,24 +109,24 @@ func (s *Store) ProjectScans(ctx context.Context, projectID, userID string) ([]*
 // MoveScan puts a scan in a project (labelled as its next version) or out of
 // any project (projectID nil).
 func (s *Store) MoveScan(ctx context.Context, scanID, userID string, projectID *string, retention time.Duration) error {
-	var old *string
-	_ = s.Pool.QueryRow(ctx, `SELECT project_id::text FROM scans WHERE id = $1 AND user_id = $2`, scanID, userID).Scan(&old)
-	tag, err := s.Pool.Exec(ctx, `UPDATE scans SET project_id = $3::uuid,
-		version_label = CASE WHEN $3::uuid IS NULL THEN NULL
-		  ELSE 'v' || (SELECT count(*) + 1 FROM scans WHERE project_id = $3::uuid AND id <> $1) END
-		WHERE id = $1 AND user_id = $2
-		  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM projects WHERE id = $3::uuid AND user_id = $2))`,
-		scanID, userID, projectID)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	// Leaving or joining a project with a shared report changes the deletion date.
-	olds := []string{}
-	if old != nil {
-		olds = append(olds, *old)
-	}
-	return s.RecomputeExpiry(ctx, scanID, retention, olds...)
+	return s.retentionTx(ctx, userID, func(tx pgx.Tx) error {
+		var old *string
+		err := tx.QueryRow(ctx, `SELECT project_id FROM scans WHERE id = $1 AND user_id = $2`, scanID, userID).Scan(&old)
+		if err != nil {
+			return notFound(err)
+		}
+		tag, err := tx.Exec(ctx, `UPDATE scans SET project_id = $3::uuid,
+			version_label = CASE WHEN $3::uuid IS NULL THEN NULL
+			  ELSE 'v' || (SELECT count(*) + 1 FROM scans WHERE project_id = $3::uuid AND id <> $1) END
+			WHERE id = $1 AND user_id = $2
+			  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM projects WHERE id = $3::uuid AND user_id = $2))`,
+			scanID, userID, projectID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return recomputeExpiry(ctx, tx, scanID, old, projectID, retention)
+	})
 }

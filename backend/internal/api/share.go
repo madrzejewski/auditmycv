@@ -18,7 +18,7 @@ var shareTmpl = template.Must(template.ParseFS(templateFS, "templates/share.html
 
 // handleSharePage renders a shared report as plain HTML: readable by search
 // engines and link previews without JavaScript. Everything is escaped by
-// html/template; the content was already stripped of contact details. The
+// html/template; the view contains catalogued labels and measurements. The
 // language is the reader's: ?lang=fr|en, else the browser's.
 func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 	t := shareTexts[siteLang(r)]
@@ -37,9 +37,6 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 	s.store.CountShareView(r.Context(), slug)
 
 	title := fmt.Sprintf(t.Title, pv.Score)
-	if pv.Headline != "" {
-		title = fmt.Sprintf(t.TitleWith, pv.Headline, pv.Score)
-	}
 	var buf bytes.Buffer
 	err = shareTmpl.Execute(&buf, map[string]any{
 		"T": t, "Title": title, "Description": fmt.Sprintf(t.Description, pv.Score), "R": pv, "Home": s.cfg.PublicURL,

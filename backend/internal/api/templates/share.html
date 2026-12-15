@@ -36,24 +36,14 @@
     {{if index .R.Counts "ok"}}<li class="st st-ok">{{index .R.Counts "ok"}} · {{index .T.Levels "ok"}}</li>{{end}}
   </ul>
 
-  {{if .R.Summary}}
-  <section class="dark" aria-labelledby="sum-h">
-    <h2 id="sum-h" class="type">{{.T.Summary}}</h2>
-    <p>{{.R.Summary}}</p>
-  </section>
-  {{if .R.Keywords}}<section class="card" aria-labelledby="kw-h"><h2 id="kw-h" class="type">{{.T.Keywords}}</h2>
-    <ul class="chips">{{range .R.Keywords}}<li>{{.}}</li>{{end}}</ul></section>{{end}}
-  {{end}}
-
   {{if .R.Match}}
   <section class="card" aria-labelledby="match-h">
-    <p class="type">{{.T.Coverage}}</p>
-    <h2 id="match-h">{{.T.MatchTitle}}{{if .R.JobTitle}} “{{.R.JobTitle}}”{{end}}</h2>
-    {{if .R.Matched}}<h3>{{.T.Present}}</h3><ul class="chips found">{{range .R.Matched}}<li>{{.}}</li>{{end}}</ul>{{end}}
-    {{if .R.Missing}}<h3>{{.T.Absent}}</h3><ul class="chips missing">{{range .R.Missing}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    <h2 id="match-h" class="type">{{.T.MatchTitle}}</h2>
+    <p>{{.R.Match}}/100</p>
   </section>
   {{end}}
 
+  {{if .R.Findings}}
   <section aria-labelledby="checks-h">
     <h2 id="checks-h">{{.T.Checks}}</h2>
     <ul class="findings">
@@ -62,6 +52,8 @@
     {{end}}
     </ul>
   </section>
+
+  {{end}}
 
   <aside class="card cta">
     <h2>{{.T.CTATitle}}</h2>

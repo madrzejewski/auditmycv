@@ -21,7 +21,7 @@ ARG PUBLIC_DONATE_URL=
 ARG PUBLIC_REPO_URL=
 ENV SITE_URL=${SITE_URL} PUBLIC_DONATE_URL=${PUBLIC_DONATE_URL} PUBLIC_REPO_URL=${PUBLIC_REPO_URL}
 COPY . .
-RUN npm run build
+RUN npm test && npm run build
 
 FROM docker.io/library/caddy:2-alpine AS serve
 COPY Caddyfile /etc/caddy/Caddyfile

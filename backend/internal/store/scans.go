@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type Scan struct {
@@ -103,19 +102,38 @@ type NewScan struct {
 	TermsAt     time.Time // when the uploader accepted the terms
 }
 
+// All changes that can affect another version's retention take the owning
+// account's lock first. Concurrent moves between two projects then have the
+// same lock order, and each recalculation sees the last committed change.
+func (s *Store) retentionTx(ctx context.Context, userID string, fn func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if userID != "" {
+			_, err := tx.Exec(ctx, `SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID)
+			if err != nil {
+				return err
+			}
+		}
+		return fn(tx)
+	})
+}
+
 func (s *Store) CreateScan(ctx context.Context, n NewScan) (string, error) {
-	var id string
-	// In a project, the version label is the next "vN".
-	err := s.Pool.QueryRow(ctx, `INSERT INTO scans (user_id, anon_subject, claim_hash, filename, file_sha256, file_size,
-		job_text, expires_at, project_id, pdf_kept, version_label, terms_accepted_at) VALUES ($1, $2, $3, $4, $5, $6, $7,
-		now() + $8::interval, $9::uuid, $10, CASE WHEN $9::uuid IS NULL THEN NULL
-		  ELSE 'v' || (SELECT count(*) + 1 FROM scans WHERE project_id = $9::uuid) END, $11) RETURNING id`,
-		n.UserID, n.AnonSubject, n.ClaimHash, n.Filename, n.FileSHA256, n.FileSize, n.JobText,
-		n.Retention.String(), n.ProjectID, n.PDFKept, n.TermsAt).Scan(&id)
-	if err == nil && n.ProjectID != nil {
-		// A new version of a project with a shared report is kept too.
-		err = s.RecomputeExpiry(ctx, id, n.Retention)
+	var id, owner string
+	if n.UserID != nil {
+		owner = *n.UserID
 	}
+	err := s.retentionTx(ctx, owner, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `INSERT INTO scans (user_id, anon_subject, claim_hash, filename, file_sha256, file_size,
+			job_text, expires_at, project_id, pdf_kept, version_label, terms_accepted_at) VALUES ($1, $2, $3, $4, $5, $6, $7,
+			now() + $8::interval, $9::uuid, $10, CASE WHEN $9::uuid IS NULL THEN NULL
+			  ELSE 'v' || (SELECT count(*) + 1 FROM scans WHERE project_id = $9::uuid) END, $11) RETURNING id`,
+			n.UserID, n.AnonSubject, n.ClaimHash, n.Filename, n.FileSHA256, n.FileSize, n.JobText,
+			n.Retention.String(), n.ProjectID, n.PDFKept, n.TermsAt).Scan(&id)
+		if err != nil || n.ProjectID == nil {
+			return err
+		}
+		return recomputeExpiry(ctx, tx, id, nil, nil, n.Retention)
+	})
 	return id, err
 }
 
@@ -160,27 +178,15 @@ func (s *Store) ProjectShared(ctx context.Context, sc *Scan) bool {
 	return shared
 }
 
-// recomputeExpiry sets the deletion date of the scan and of every version of
-// its project: none while one of them is kept or shared (a shared report
-// keeps its whole project), otherwise creation + retention.
-func recomputeExpiry(ctx context.Context, db interface {
-	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}, scanID string, projectIDs []string, retention time.Duration) error {
-	_, err := db.Exec(ctx, `UPDATE scans s SET expires_at = CASE
-		  WHEN s.keep OR s.share_slug IS NOT NULL OR (s.project_id IS NOT NULL AND EXISTS (
-		    SELECT 1 FROM scans o WHERE o.project_id = s.project_id AND o.share_slug IS NOT NULL)) THEN NULL
-		  ELSE s.created_at + $3::interval END
-		WHERE s.id = $1::uuid OR s.project_id = ANY($2::uuid[])
-		   OR s.project_id = (SELECT project_id FROM scans WHERE id = $1::uuid)`, scanID, projectIDs, retention.String())
+// A shared version protects its whole project. Keep protects just that scan.
+func recomputeExpiry(ctx context.Context, tx pgx.Tx, scanID string, oldProject, newProject *string, retention time.Duration) error {
+	_, err := tx.Exec(ctx, `UPDATE scans s SET expires_at = CASE
+			WHEN s.keep OR s.share_slug IS NOT NULL OR EXISTS (
+				SELECT 1 FROM scans o WHERE o.project_id = s.project_id AND o.share_slug IS NOT NULL) THEN NULL
+			ELSE s.created_at + $4::interval END
+		WHERE s.id = $1 OR s.project_id = $2 OR s.project_id = $3`,
+		scanID, oldProject, newProject, retention.String())
 	return err
-}
-
-// RecomputeExpiry is recomputeExpiry outside a transaction.
-func (s *Store) RecomputeExpiry(ctx context.Context, scanID string, retention time.Duration, projectIDs ...string) error {
-	if projectIDs == nil {
-		projectIDs = []string{}
-	}
-	return recomputeExpiry(ctx, s.Pool, scanID, projectIDs, retention)
 }
 
 func (s *Store) ScanBySlug(ctx context.Context, slug string) (*Scan, error) {
@@ -251,61 +257,83 @@ func (s *Store) SetJobText(ctx context.Context, id string, o Owner, text string)
 }
 
 func (s *Store) SetKeep(ctx context.Context, id, userID string, keep bool, retention time.Duration) error {
-	tag, err := s.Pool.Exec(ctx, `UPDATE scans SET keep = $3,
-		expires_at = CASE WHEN $3 OR share_slug IS NOT NULL THEN NULL ELSE created_at + $4::interval END
-		WHERE id = $1 AND user_id = $2`, id, userID, keep, retention.String())
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
+	return s.retentionTx(ctx, userID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE scans SET keep = $3 WHERE id = $1 AND user_id = $2`, id, userID, keep)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return recomputeExpiry(ctx, tx, id, nil, nil, retention)
+	})
 }
 
-// SetShare creates (slug) or removes (nil) the public link; the deletion
-// dates of the scan and of its project's versions follow.
+// SetShare changes the link and its project's deletion dates together.
 func (s *Store) SetShare(ctx context.Context, id, userID string, slug *string, retention time.Duration) error {
-	tag, err := s.Pool.Exec(ctx, `UPDATE scans SET share_slug = $3, shared_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END
-		WHERE id = $1 AND user_id = $2 AND status = 'done'`, id, userID, slug)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	return s.RecomputeExpiry(ctx, id, retention)
+	return s.retentionTx(ctx, userID, func(tx pgx.Tx) error {
+		var project *string
+		err := tx.QueryRow(ctx, `UPDATE scans SET share_slug = $3,
+			shared_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END
+			WHERE id = $1 AND user_id = $2 AND status = 'done' RETURNING project_id`, id, userID, slug).Scan(&project)
+		if err != nil {
+			return notFound(err)
+		}
+		return recomputeExpiry(ctx, tx, id, nil, project, retention)
+	})
 }
 
 func (s *Store) CountShareView(ctx context.Context, slug string) {
 	_, _ = s.Pool.Exec(ctx, `UPDATE scans SET share_views = share_views + 1 WHERE share_slug = $1`, slug)
 }
 
-func (s *Store) DeleteScan(ctx context.Context, id string, o Owner) error {
-	tag, err := s.Pool.Exec(ctx, `DELETE FROM scans WHERE id = $1 AND `+ownerClause("$2", "$3"), id, o.UserID, o.ClaimHash)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
+func (s *Store) DeleteScan(ctx context.Context, id string, o Owner, retention time.Duration) error {
+	return s.retentionTx(ctx, o.UserID, func(tx pgx.Tx) error {
+		var oldProject *string
+		err := tx.QueryRow(ctx, `DELETE FROM scans WHERE id = $1 AND `+ownerClause("$2", "$3")+` RETURNING project_id`,
+			id, o.UserID, o.ClaimHash).Scan(&oldProject)
+		if err != nil || oldProject == nil {
+			return notFound(err)
+		}
+		return recomputeExpiry(ctx, tx, id, oldProject, nil, retention)
+	})
 }
 
 func (s *Store) DeleteAllScans(ctx context.Context, userID string) (int64, error) {
-	tag, err := s.Pool.Exec(ctx, `DELETE FROM scans WHERE user_id = $1`, userID)
-	return tag.RowsAffected(), err
+	var count int64
+	err := s.retentionTx(ctx, userID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM scans WHERE user_id = $1`, userID)
+		count = tag.RowsAffected()
+		return err
+	})
+	return count, err
 }
 
-// ClaimScans attaches the anonymous scans of a browser to the account that
-// just signed up or logged in from it.
-func (s *Store) ClaimScans(ctx context.Context, userID string, claimHash []byte) error {
+func (s *Store) HasClaimableScans(ctx context.Context, claimHash []byte) (bool, error) {
+	var available bool
+	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM scans WHERE user_id IS NULL AND claim_hash = $1)`, claimHash).Scan(&available)
+	return available, err
+}
+
+// ClaimScans imports only the current browser's anonymous reports. Lock the
+// confirmed identity during transfer so a concurrent address change serializes.
+func (s *Store) ClaimScans(ctx context.Context, u *User, claimHash []byte) (int64, error) {
 	if len(claimHash) == 0 {
-		return nil
+		return 0, nil
 	}
-	_, err := s.Pool.Exec(ctx, `UPDATE scans SET user_id = $1, claim_hash = NULL, anon_subject = NULL
-		WHERE user_id IS NULL AND claim_hash = $2`, userID, claimHash)
-	return err
+	tag, err := s.Pool.Exec(ctx, `WITH recipient AS (SELECT id FROM users WHERE id = $1 AND email = $2
+		AND session_version = $3 AND email_verified_at IS NOT NULL FOR SHARE)
+		UPDATE scans SET user_id = recipient.id, claim_hash = NULL, anon_subject = NULL FROM recipient
+		WHERE scans.user_id IS NULL AND claim_hash = $4`, u.ID, u.Email, u.SessionVersion, claimHash)
+	return tag.RowsAffected(), err
 }
 
 // PurgeExpired deletes the scans past their retention date and returns
 // their ids (their stored PDFs go with them).
 func (s *Store) PurgeExpired(ctx context.Context) ([]string, error) {
-	rows, err := s.Pool.Query(ctx, `DELETE FROM scans WHERE expires_at IS NOT NULL AND expires_at < now() RETURNING id`)
+	rows, err := s.Pool.Query(ctx, `WITH expired AS (
+		SELECT id FROM scans WHERE expires_at < now() FOR UPDATE SKIP LOCKED
+	) DELETE FROM scans USING expired WHERE scans.id = expired.id RETURNING scans.id`)
 	if err != nil {
 		return nil, err
 	}

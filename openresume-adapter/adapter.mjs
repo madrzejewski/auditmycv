@@ -7,7 +7,7 @@
 // unmodified: this file only calls its parseResumeFromPdf() and prints the
 // result. The bundle built from it is AGPL-3.0, like this adapter; ATScan
 // runs it as a separate program and only reads its output.
-import { pathToFileURL } from "node:url";
+import { readFile } from "node:fs/promises";
 import { parseResumeFromPdf } from "lib/parse-resume-from-pdf";
 
 const path = process.argv[2];
@@ -16,7 +16,7 @@ if (!path) {
   process.exit(2);
 }
 try {
-  const resume = await parseResumeFromPdf(pathToFileURL(path).href);
+  const resume = await parseResumeFromPdf(new Uint8Array(await readFile(path)));
   process.stdout.write(JSON.stringify(resume));
 } catch (error) {
   process.stderr.write(String(error?.message ?? error).slice(0, 300) + "\n");

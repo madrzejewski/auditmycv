@@ -12,12 +12,12 @@
 | AI cost / DDoS | bursts of AI requests | queued jobs with fixed concurrency, daily limit per account, verified email required, global daily token budget, `max_tokens` |
 | Free-tier abuse | accounts created in series | cap per network (/64 for IPv6), email verification for the AI, email budget per address |
 | Email bombing | the sign-in form used against a victim | 5 emails per address and day, rate limit per IP |
-| Account enumeration | "this email is already registered" | identical answers, identical response time (dummy hash), asynchronous sending |
+| Account enumeration | checking whether an address is registered | the signup and email-link forms return the same response for new and existing addresses; email delivery is asynchronous |
 | CSRF | a third-party form posting to the API | `http.CrossOriginProtection`, `SameSite=Lax` cookies |
 | Session theft | XSS, fixation | strict CSP without inline code, `HttpOnly`/`Secure` cookie, token renewed at sign-in, revocable server-side sessions |
 | SSRF | "analyze this job ad: URL" | the server never fetches a URL: the text is pasted |
-| Data leak | stolen database, logs | PDFs encrypted then deleted, IPs never stored in clear, tokens stored hashed, logs without body or query string, `--log-driver none` for the sandbox |
-| SEO spam through sharing | an AI summary stuffed with links on a public page | URLs and emails removed from AI output, contact details masked on `/r/…` |
+| Data leak | access to logs or stored reports | upload encryption, hashed quota IPs, API request logs with route patterns, proxy error logs with paths and headers removed, sandbox logging disabled |
+| Public report disclosure | a CV header or a generated summary contains personal details | shared pages use measurements and fixed finding descriptions from the public catalogue |
 
 ## The sandbox
 
@@ -45,9 +45,10 @@ The runner still gets a dedicated VM that does nothing else.
 
 ### Process (self-hosting)
 
-`docker compose up`: the analyzer is a child process of the runner, inside the runner's container (read-only, no
-capabilities, capped memory and processes), and its process group is killed at the deadline. No Docker socket, no
-micro-VM: for your own files only.
+The default Compose site binds to loopback. Use this mode for your own files. Each job gets a private temporary
+directory inside the shared runner container. The runner has a read-only filesystem, a dedicated runner token,
+and memory and process limits. The control-plane keys stay on separate volumes. Use the per-job Docker sandbox
+on dedicated runners when accepting documents from other people.
 
 ### Inside the analyzer
 

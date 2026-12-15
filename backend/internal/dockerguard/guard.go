@@ -33,8 +33,9 @@ const SandboxLabel = "org.atscan.sandbox"
 
 // Policy is what a sandbox container may be.
 type Policy struct {
-	Images  []string // allowed images, exact references (registry/ns/atscan-analyzer:2.2.1)
-	Runtime string   // required runtime (kata, runsc); empty: the default runtime only
+	MemoryBytes int64    // largest permitted sandbox allocation
+	Images      []string // allowed images, exact references (registry/ns/atscan-analyzer:2.2.1)
+	Runtime     string   // required runtime (kata, runsc); empty: the default runtime only
 }
 
 type Guard struct {
@@ -54,6 +55,7 @@ func New(upstream string, policy Policy, log *slog.Logger) *Guard {
 
 var (
 	reVersion   = regexp.MustCompile(`^/v[0-9]+\.[0-9]+(/.*)$`)
+	reID        = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	reContainer = regexp.MustCompile(`^/containers/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})(/(attach|start|wait|kill|json))?$`)
 	reImage     = regexp.MustCompile(`^/images/(.+)/json$`)
 	reName      = regexp.MustCompile(`^atscan-[A-Za-z0-9-]{1,64}$`)
@@ -64,29 +66,37 @@ func (g *Guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if m := reVersion.FindStringSubmatch(path); m != nil {
 		path = m[1]
 	}
-	if err := g.allow(r, path); err != nil {
-		g.log.Warn("denied", "method", r.Method, "path", r.URL.Path, "reason", err.Error())
+	// Build the upstream request from just the allowed method, path and
+	// query. No client headers, transfer encodings or bodies cross implicitly.
+	out, _ := http.NewRequestWithContext(r.Context(), r.Method, "http://docker", nil)
+	out.URL.Path, out.URL.RawQuery = r.URL.Path, r.URL.RawQuery
+	if err := g.allow(r, out, path); err != nil {
+		g.log.Warn("denied", "method", r.Method, "reason", err.Error())
 		http.Error(w, `{"message":"dockerguard: `+err.Error()+`"}`, http.StatusForbidden)
 		return
 	}
 	if strings.HasSuffix(path, "/attach") {
-		g.hijack(w, r)
+		g.hijack(w, out)
 		return
 	}
-	g.forward(w, r)
+	g.forward(w, out)
 }
 
-func (g *Guard) allow(r *http.Request, path string) error {
+func (g *Guard) allow(r, out *http.Request, path string) error {
 	if strings.Contains(path, "..") || strings.Contains(path, "//") {
 		return errors.New("bad path")
+	}
+	if path == "/containers/create" && r.Method == http.MethodPost {
+		return g.allowCreate(r, out)
+	}
+	if r.ContentLength != 0 || len(r.TransferEncoding) > 0 {
+		return errors.New("body not allowed")
 	}
 	switch {
 	case path == "/_ping" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
 		return nil
 	case path == "/version" && r.Method == http.MethodGet:
 		return nil
-	case path == "/containers/create" && r.Method == http.MethodPost:
-		return g.allowCreate(r)
 	}
 	if m := reImage.FindStringSubmatch(path); m != nil && r.Method == http.MethodGet {
 		if !slices.Contains(g.policy.Images, m[1]) {
@@ -106,37 +116,55 @@ func (g *Guard) allow(r *http.Request, path string) error {
 	default:
 		return errors.New("endpoint not allowed")
 	}
-	return g.isSandbox(r.Context(), m[1])
-}
-
-// isSandbox checks the container carries the sandbox label. A container that
-// does not exist passes: Docker answers 404 itself.
-func (g *Guard) isSandbox(ctx context.Context, id string) error {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/containers/"+url.PathEscape(id)+"/json", nil)
-	resp, err := g.client.Do(req)
+	if err := actionQuery(out.URL.RawQuery, action); err != nil {
+		return err
+	}
+	if action == "attach" {
+		if !tcpUpgrade(r.Header) {
+			return errors.New("attach requires TCP upgrade")
+		}
+		out.Header.Set("Connection", "Upgrade")
+		out.Header.Set("Upgrade", "tcp")
+	}
+	id, err := g.sandboxID(r.Context(), m[1])
 	if err != nil {
-		return fmt.Errorf("inspect: %w", err)
+		return err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return nil
-	}
-	var c struct {
-		Config struct{ Labels map[string]string }
-	}
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&c) != nil {
-		return errors.New("inspect failed")
-	}
-	if c.Config.Labels[SandboxLabel] != "1" {
-		return errors.New("not a sandbox container")
-	}
+	// Docker permits mutable names and abbreviated IDs. Bind the operation
+	// to the same full ID whose label was inspected.
+	out.URL.Path = strings.TrimSuffix(out.URL.Path, path) + "/containers/" + id + m[2]
 	return nil
 }
 
-func (g *Guard) allowCreate(r *http.Request) error {
-	q := r.URL.Query()
+// sandboxID resolves the name once and verifies the container's label.
+func (g *Guard) sandboxID(ctx context.Context, id string) (string, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/containers/"+url.PathEscape(id)+"/json", nil)
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("inspect: %w", err)
+	}
+	defer resp.Body.Close()
+
+	var c struct {
+		ID     string
+		Config struct{ Labels map[string]string }
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&c) != nil {
+		return "", errors.New("inspect failed")
+	}
+	if c.Config.Labels[SandboxLabel] != "1" || !reID.MatchString(c.ID) {
+		return "", errors.New("not a sandbox container")
+	}
+	return c.ID, nil
+}
+
+func (g *Guard) allowCreate(r, out *http.Request) error {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return errors.New("invalid create query")
+	}
 	for k := range q {
-		if k != "name" && k != "platform" {
+		if (k != "name" && k != "platform") || len(q[k]) != 1 {
 			return fmt.Errorf("query %q not allowed", k)
 		}
 	}
@@ -147,9 +175,14 @@ func (g *Guard) allowCreate(r *http.Request) error {
 	if err != nil || len(body) > 1<<20 {
 		return errors.New("body too large")
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	r.ContentLength = int64(len(body))
-	return g.policy.Check(body)
+	profile, err := g.policy.createBody(body)
+	if err != nil {
+		return err
+	}
+	out.Body = io.NopCloser(bytes.NewReader(profile))
+	out.ContentLength = int64(len(profile))
+	out.Header.Set("Content-Type", "application/json")
+	return nil
 }
 
 // forward sends an allowed request to Docker and streams the answer back
@@ -214,13 +247,8 @@ func (g *Guard) hijack(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"message":"dockerguard: upstream read"}`, http.StatusBadGateway)
 		return
 	}
-	if resp.StatusCode >= 300 {
-		defer resp.Body.Close()
-		for k, v := range resp.Header {
-			w.Header()[k] = v
-		}
-		w.WriteHeader(resp.StatusCode)
-		_, _ = io.Copy(w, io.LimitReader(resp.Body, 1<<20))
+	if !acceptedAttach(resp) {
+		http.Error(w, "upstream did not switch to the attach protocol", http.StatusBadGateway)
 		return
 	}
 	hj, ok := w.(http.Hijacker)
@@ -258,4 +286,61 @@ func closeWrite(c net.Conn) {
 	if cw, ok := c.(interface{ CloseWrite() error }); ok {
 		_ = cw.CloseWrite()
 	}
+}
+
+func acceptedAttach(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusSwitchingProtocols && tcpUpgrade(resp.Header)
+}
+
+func tcpUpgrade(h http.Header) bool {
+	if !strings.EqualFold(h.Get("Upgrade"), "tcp") {
+		return false
+	}
+	for _, line := range h.Values("Connection") {
+		for token := range strings.SplitSeq(line, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A start has no options. In particular only the stream, and ordinary wait,
+// removal and inspect flags used by the CLI are part of the runner protocol.
+func actionQuery(raw, action string) error {
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return errors.New("invalid container query")
+	}
+	for k, values := range q {
+		if len(values) != 1 {
+			return errors.New("duplicate container option")
+		}
+		v := values[0]
+		switch action {
+		case "attach":
+			if slices.Contains([]string{"stream", "stdin", "stdout", "stderr", "logs"}, k) && (v == "1" || v == "0") {
+				continue
+			}
+		case "wait":
+			if k == "condition" && slices.Contains([]string{"not-running", "next-exit", "removed"}, v) {
+				continue
+			}
+		case "":
+			if (k == "force" || k == "v") && (v == "0" || v == "1") {
+				continue
+			}
+		case "json":
+			if k == "size" && v == "0" {
+				continue
+			}
+		case "kill":
+			if k == "signal" && slices.Contains([]string{"KILL", "SIGKILL", "9", "TERM", "SIGTERM", "15"}, v) {
+				continue
+			}
+		}
+		return errors.New("container option not allowed")
+	}
+	return nil
 }

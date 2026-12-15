@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"time"
@@ -32,8 +34,21 @@ type AuditEntry struct {
 // AuditRetention is how long the audit log is kept (LCEN: one year).
 const AuditRetention = 365 * 24 * time.Hour
 
+// ScanAuditTarget correlates events without copying the anonymous report's read credential.
+func ScanAuditTarget(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return "scan:" + hex.EncodeToString(sum[:])
+}
+
 // Audit appends an entry. ip may be empty (command line).
 func (s *Store) Audit(ctx context.Context, e AuditEntry) error {
+	switch e.Action {
+	case "upload", "scan_delete", "ai_request", "share", "unshare":
+		if e.Target != nil {
+			reference := ScanAuditTarget(*e.Target)
+			e.Target = &reference
+		}
+	}
 	if len(e.Details) == 0 {
 		e.Details = json.RawMessage(`{}`)
 	}
@@ -62,9 +77,9 @@ func (s *Store) AuditLog(ctx context.Context, f AuditFilter) ([]AuditEntry, erro
 		WHERE ($1 = '' OR user_id::text = $1 OR actor_id::text = $1)
 		  AND ($2 = '' OR ip = $2::inet)
 		  AND ($3 = '' OR action LIKE $3 || '%')
-		  AND ($4 = '' OR target = $4)
+		  AND ($4 = '' OR target = $4 OR target = $7)
 		  AND ($5 = 0 OR id < $5)
-		ORDER BY id DESC LIMIT $6`, f.UserID, f.IP, f.Action, f.Target, f.Before, f.Limit)
+		ORDER BY id DESC LIMIT $6`, f.UserID, f.IP, f.Action, f.Target, f.Before, f.Limit, ScanAuditTarget(f.Target))
 	if err != nil {
 		return nil, err
 	}
@@ -133,24 +148,39 @@ func (s *Store) AdminUser(ctx context.Context, id string) (*AdminUser, error) {
 
 // SetEmail changes an account's address; it must be verified again, and its
 // sessions end.
-func (s *Store) SetEmail(ctx context.Context, userID, email string) error {
-	tag, err := s.Pool.Exec(ctx, `UPDATE users SET email = $2, email_verified_at = NULL, sessions_revoked_at = clock_timestamp()
-		WHERE id = $1`, userID, email)
+func (s *Store) SetEmail(ctx context.Context, u *User, email string) error {
+	if u.Email == email {
+		return nil
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE users SET email = $2, email_verified_at = NULL, password_hash = NULL,
+        session_version = session_version + 1, sessions_revoked_at = clock_timestamp()
+		WHERE id = $1 AND session_version = $3`, u.ID, email, u.SessionVersion)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return ErrEmailTaken
 	}
-	if err == nil && tag.RowsAffected() == 0 {
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	if _, err = tx.Exec(ctx, `DELETE FROM login_tokens WHERE user_id = $1`, u.ID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // RevokeSessions ends every session of an account opened before now, and
 // returns that moment.
 func (s *Store) RevokeSessions(ctx context.Context, userID string) (time.Time, error) {
 	var at time.Time
-	err := s.Pool.QueryRow(ctx, `UPDATE users SET sessions_revoked_at = clock_timestamp() WHERE id = $1
+	err := s.Pool.QueryRow(ctx, `UPDATE users SET session_version = session_version + 1, sessions_revoked_at = clock_timestamp() WHERE id = $1
 		RETURNING sessions_revoked_at`, userID).Scan(&at)
 	return at, notFound(err)
 }
@@ -248,7 +278,7 @@ func (s *Store) AdminRunDetail(ctx context.Context, id string) (*AdminRun, json.
 // RequeueRun puts a run back in the queue with fresh attempts; its scan
 // waits again if it had failed.
 func (s *Store) RequeueRun(ctx context.Context, id string) (scanID string, err error) {
-	err = s.Pool.QueryRow(ctx, `UPDATE analysis_runs SET status = 'queued', runner_id = NULL, lease_until = NULL,
+	err = s.Pool.QueryRow(ctx, `UPDATE analysis_runs SET status = 'queued', runner_id = NULL, lease_until = NULL, lease_id = NULL,
 		attempts = 0, error_code = NULL, finished_at = NULL WHERE id::text = $1 AND status <> 'done' RETURNING scan_id`, id).Scan(&scanID)
 	if err != nil {
 		return "", notFound(err)
@@ -262,7 +292,7 @@ func (s *Store) RequeueRun(ctx context.Context, id string) (scanID string, err e
 // has a report).
 func (s *Store) CancelRun(ctx context.Context, id string) error {
 	var scanID string
-	err := s.Pool.QueryRow(ctx, `UPDATE analysis_runs SET status = 'failed', error_code = 'cancelled', lease_until = NULL,
+	err := s.Pool.QueryRow(ctx, `UPDATE analysis_runs SET status = 'failed', error_code = 'cancelled', lease_until = NULL, lease_id = NULL,
 		finished_at = now() WHERE id::text = $1 AND status IN ('queued', 'running') RETURNING scan_id`, id).Scan(&scanID)
 	if err != nil {
 		return notFound(err)
@@ -274,7 +304,7 @@ func (s *Store) CancelRun(ctx context.Context, id string) error {
 
 // RequeueStuck requeues every stuck run (command line).
 func (s *Store) RequeueStuck(ctx context.Context, olderThan time.Duration) (int64, error) {
-	tag, err := s.Pool.Exec(ctx, `UPDATE analysis_runs SET status = 'queued', runner_id = NULL, lease_until = NULL
+	tag, err := s.Pool.Exec(ctx, `UPDATE analysis_runs SET status = 'queued', runner_id = NULL, lease_until = NULL, lease_id = NULL
 		WHERE (status = 'running' AND lease_until < now()) OR (status = 'queued' AND created_at < now() - $1::interval)`,
 		olderThan.String())
 	if err != nil {

@@ -67,7 +67,7 @@ function Credentials({ d, t, reload }: { d: Data; t: AppDict; reload: () => void
           </LinkButton>
         )}
       </div>
-      <form
+      {u.verified && <form
         className="flex flex-col gap-3 border-t border-line pt-4"
         onSubmit={async (e) => {
           e.preventDefault();
@@ -84,7 +84,7 @@ function Credentials({ d, t, reload }: { d: Data; t: AppDict; reload: () => void
         <Button type="submit" className="self-start" disabled={pw.pending || password.length < 10}>
           {a.setPassword}
         </Button>
-      </form>
+      </form>}
       {done && <Live>{done}</Live>}
       <LinkButton className="self-start border-t border-line pt-4" onClick={async () => (await api.logout(), window.location.assign("/"))}>
         {a.logout}

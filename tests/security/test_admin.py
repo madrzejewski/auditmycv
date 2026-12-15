@@ -18,7 +18,7 @@ try:
     check("stuck runs", A.req("GET", "/api/admin/runs?state=stuck")[0], 200)
     check("failed jobs", A.req("GET", "/api/admin/jobs?state=failed")[0], 200)
 
-    check("user signup", U.signup(u_email, u_pw)[0], 201)
+    check("user signup", U.verified_account(u_email, u_pw)[0], 200)
     sid = U.upload()[1]["id"]
     U.wait(sid)
     check("non-admin gets 404 on the admin API", U.req("GET", "/api/admin/overview")[0], 404)

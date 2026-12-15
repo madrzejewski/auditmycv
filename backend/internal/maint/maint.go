@@ -5,6 +5,7 @@ package maint
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -40,7 +41,7 @@ func Housekeep(ctx context.Context, st *store.Store, files *storage.Store, log *
 	for _, id := range orphans {
 		if files.Exists(id) {
 			if _, err := st.QueueRun(ctx, id); err != nil {
-				log.Warn("requeue orphan scan", "scan", id, "err", err)
+				log.Warn("requeue orphan scan", "scan_ref", store.ScanAuditTarget(id), "error_type", fmt.Sprintf("%T", err))
 			}
 		} else {
 			_ = st.FailScan(ctx, id, "file_missing")

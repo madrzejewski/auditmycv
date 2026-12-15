@@ -10,7 +10,7 @@
 # Apache Tika (a fourth extractor), checked against the SHA-512 published
 # by Apache. 3.x ships tika-app as one self-contained jar (4.x as a zip).
 # The all-in-one image (target standalone) starts from the engine built
-# here, or from an existing engine image: --build-arg ENGINE_BASE=atscan-analyzer:2.2.1
+# here, or from an existing engine image: --build-arg ENGINE_BASE=atscan-analyzer:2.2.2
 ARG ENGINE_BASE=engine
 
 FROM docker.io/library/debian:trixie-slim AS tika
@@ -22,8 +22,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 
 # OpenResume's parser (AGPL-3.0, unmodified, pinned commit) bundled for Node:
 # a separate program, see openresume-adapter/README.md.
-FROM docker.io/library/node:24-slim AS openresume
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*
+FROM docker.io/library/node:24-trixie-slim AS openresume
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 COPY openresume-adapter /adapter
 RUN /adapter/build.sh /out
 
@@ -41,9 +41,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X atscan/internal/metrics.
 FROM docker.io/library/debian:trixie-slim AS engine
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-venv poppler-utils openjdk-21-jre-headless nodejs \
+ && apt-get install -y --no-install-recommends python3 python3-venv poppler-utils openjdk-21-jre-headless libatomic1 \
  && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man
 COPY --from=tika /tika-app.jar /opt/tika/tika-app.jar
+COPY --from=openresume /usr/local/bin/node /usr/bin/node
 COPY --from=openresume /out /opt/openresume
 
 # Pinned: an extractor that changes version can change the text it extracts.
@@ -84,8 +85,7 @@ ENTRYPOINT ["/opt/venv/bin/python3", "-B", "/opt/atscan/atscan_analyzer.py"]
 # sandboxed drivers (see ansible/).
 FROM ${ENGINE_BASE} AS standalone
 COPY --from=runnerbin /runner /usr/local/bin/runner
-# The uid of the API and worker images (65532): the runner reads the
-# registration token they generated (secrets volume, mode 0600).
+# The registration helper writes the local runner token with this UID (0600).
 USER 0:0
 RUN mkdir -p /var/lib/atscan-runner && chown 65532:65532 /var/lib/atscan-runner
 USER 65532:65532

@@ -13,11 +13,14 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/time/rate"
+
+	"atscan/internal/metrics"
 )
 
 // JSON writes v with status.
@@ -205,14 +208,13 @@ type statusWriter struct {
 func (s *statusWriter) WriteHeader(code int)        { s.status = code; s.ResponseWriter.WriteHeader(code) }
 func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
-// Log logs one line per request, without query strings (they may carry
-// tokens) and without bodies.
+// Log records the registered route. Paths, query strings and bodies can contain secrets.
 func Log(log *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		next.ServeHTTP(sw, r)
-		log.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
+		log.Info("http", "route", metrics.RoutePattern(r), "status", sw.status, "ms", time.Since(start).Milliseconds())
 	})
 }
 
@@ -224,7 +226,7 @@ func Recover(log *slog.Logger, next http.Handler) http.Handler {
 				if err, ok := v.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 					panic(v)
 				}
-				log.Error("panic", "path", r.URL.Path, "value", v)
+				log.Error("panic", "route", metrics.RoutePattern(r), "stack", string(debug.Stack()))
 				Error(w, http.StatusInternalServerError, "internal", "Internal error.")
 			}
 		}()

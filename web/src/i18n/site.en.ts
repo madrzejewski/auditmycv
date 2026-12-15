@@ -178,7 +178,7 @@ export const en: SiteDict = {
       },
       {
         title: "Access to the report",
-        text: "Only the browser or account that uploaded the PDF can open the report. A public sharing link exists only if you create it, and you can revoke it.",
+        text: "Anyone with the link to an anonymous report can read it. Reports in your account are private. You can create a public sharing link and revoke it.",
       },
       {
         title: "Contact and rights",
@@ -233,7 +233,7 @@ export const en: SiteDict = {
       { title: "Your CV and its analysis", text: "The PDF is opened in an isolated environment with no network access. The extracted text is used to produce the report: findings, advice, keywords. Only upload your own CV, or one you have permission to upload." },
       { title: "Processing by an AI", text: "The text extracted from your CV may be sent to an artificial intelligence provider (Anthropic, Claude model) to be analysed, cleaned up or summarised, and, if you paste it, the job ad for the comparison. The provider processes this data on our behalf and only keeps it as long as its terms require. The result is indicative and should be reviewed." },
       { title: "Retention and deletion", text: "Without an account, the PDF is erased when the analysis ends and the report after 7 days. With an account, the PDF is kept encrypted with its report and deleted with it. A publicly shared report, and the other versions of its project, are no longer deleted automatically while the link exists. You can delete everything at any time." },
-      { title: "Access to reports", text: "A report created without an account is accessible to anyone who knows its link; it is attached to your account if you then sign in from the same browser. A report created with an account is private: only that account can access it, unless you create a public sharing link." },
+      { title: "Access to reports", text: "A report created without an account is accessible to anyone who knows its link. After signing in, you can import reports from this browser by confirming the destination account in My reports. A report created with an account is private: only that account can access it, unless you create a public sharing link." },
       { title: "Anonymous statistics", text: "We count the keywords (skills, technologies, languages) found in CVs and job ads, by job family. These counters contain no text, no identity and no link to a report; they are published on the Trends page." },
       { title: "Acceptable use and logging", text: "No automated mass uploads, no bypassing of limits, no unlawful content. For security and legal obligations, sensitive operations (sign-in, upload, deletion, administration) are logged with the IP address and the date." },
       { title: "Contact and changes", text: "To exercise your rights or for any question, contact the service operator. These terms may change; the version in force is the one published on this page." },

@@ -66,7 +66,7 @@ func (s *Server) audit(r *http.Request, action, userID, target string, details m
 func (s *Server) requireAdmin(h func(http.ResponseWriter, *http.Request, *store.User)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		u := s.auth.CurrentUser(r.Context())
-		if u == nil || !u.IsAdmin {
+		if u == nil || !u.IsAdmin || s.auth.Impersonator(r.Context()) != "" {
 			httpx.Error(w, http.StatusNotFound, "not_found", "Not found.")
 			return
 		}
@@ -162,7 +162,7 @@ func (s *Server) handleAdminRequeue(w http.ResponseWriter, r *http.Request, _ *s
 		httpx.Error(w, http.StatusConflict, "not_requeueable", "This analysis is finished.")
 		return
 	}
-	s.audit(r, "admin_run_requeue", deref(run.UserID), run.ID, map[string]any{"scan": run.ScanID})
+	s.audit(r, "admin_run_requeue", deref(run.UserID), run.ID, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -176,7 +176,7 @@ func (s *Server) handleAdminCancel(w http.ResponseWriter, r *http.Request, _ *st
 		httpx.Error(w, http.StatusConflict, "not_cancellable", "This analysis is neither queued nor running.")
 		return
 	}
-	s.audit(r, "admin_run_cancel", deref(run.UserID), run.ID, map[string]any{"scan": run.ScanID})
+	s.audit(r, "admin_run_cancel", deref(run.UserID), run.ID, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -296,7 +296,11 @@ func (s *Server) handleAdminEditUser(w http.ResponseWriter, r *http.Request, sel
 		return
 	}
 	ctx := r.Context()
-	if err := s.store.SetEmail(ctx, u.ID, email); errors.Is(err, store.ErrEmailTaken) {
+	if email == u.Email {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if err := s.store.SetEmail(ctx, u, email); errors.Is(err, store.ErrEmailTaken) {
 		httpx.Error(w, http.StatusConflict, "email_taken", "This address is already used by another account.")
 		return
 	} else if err != nil {
@@ -327,11 +331,14 @@ func (s *Server) handleAdminPassword(w http.ResponseWriter, r *http.Request, sel
 		return
 	}
 	ctx := r.Context()
-	if err := s.store.SetPassword(ctx, u.ID, hash); err != nil {
+	if !u.Verified() {
+		httpx.Error(w, http.StatusConflict, "email_unverified", "Confirm the email address first.")
+		return
+	}
+	if _, err := s.store.SetPassword(ctx, u, hash); err != nil {
 		internalError(w)
 		return
 	}
-	_, _ = s.store.RevokeSessions(ctx, u.ID)
 	s.audit(r, "admin_user_password", u.ID, "", nil)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -404,7 +411,7 @@ func (s *Server) handleAdminImpersonate(w http.ResponseWriter, r *http.Request, 
 	}
 	// Logged before the switch, as the admin.
 	s.audit(r, "admin_impersonate", u.ID, "", map[string]any{"email": u.Email})
-	if err := s.auth.Impersonate(r.Context(), self.ID, u.ID); err != nil {
+	if err := s.auth.Impersonate(r.Context(), self, u); err != nil {
 		internalError(w)
 		return
 	}

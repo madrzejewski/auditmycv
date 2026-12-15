@@ -78,7 +78,10 @@ export function Manage({ scan, t, onChange, onDelete }: { scan: Scan; t: AppDict
             </>
           ) : (
             <>
-              <p className="text-small text-muted">{t.report.noShare}</p>
+              <p className="text-small text-muted">
+                {t.report.noShare}{" "}
+                {scan.match && !scan.ai_cv?.injection_detected && !scan.ai_job?.injection_detected && t.report.publicMatch(scan.match.score)}
+              </p>
               <LinkButton disabled={pending} onClick={() => act(() => api.share(scan.id))}>
                 {t.report.share}
               </LinkButton>

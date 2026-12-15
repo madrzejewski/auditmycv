@@ -170,13 +170,13 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.files.Put(id, pdf); err != nil {
-		_ = s.store.DeleteScan(ctx, id, store.Owner{UserID: deref(n.UserID), ClaimHash: n.ClaimHash})
+		_ = s.store.DeleteScan(ctx, id, store.Owner{UserID: deref(n.UserID), ClaimHash: n.ClaimHash}, s.cfg.Limits.Retention)
 		fail()
 		return
 	}
 	if _, err := s.store.QueueRun(ctx, id); err != nil {
 		_ = s.files.Delete(id)
-		_ = s.store.DeleteScan(ctx, id, store.Owner{UserID: deref(n.UserID), ClaimHash: n.ClaimHash})
+		_ = s.store.DeleteScan(ctx, id, store.Owner{UserID: deref(n.UserID), ClaimHash: n.ClaimHash}, s.cfg.Limits.Retention)
 		if errors.Is(err, store.ErrNoEngine) {
 			s.store.RefundQuota(ctx, subject, kindScan)
 			httpx.Error(w, http.StatusServiceUnavailable, "no_engine", "The analysis service is under maintenance, try again soon.")
@@ -249,7 +249,7 @@ func (s *Server) handleListScans(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteScan(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.store.DeleteScan(r.Context(), id, s.owner(r)); err != nil {
+	if err := s.store.DeleteScan(r.Context(), id, s.owner(r), s.cfg.Limits.Retention); err != nil {
 		httpx.Error(w, http.StatusNotFound, "not_found", "Analysis not found.")
 		return
 	}
@@ -417,7 +417,7 @@ func (s *Server) handleShare(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusInternalServerError, "internal", "Internal error.")
 		return
 	}
-	s.audit(r, "share", u.ID, sc.ID, map[string]any{"slug": slug})
+	s.audit(r, "share", u.ID, sc.ID, nil)
 	httpx.JSON(w, http.StatusCreated, map[string]string{"share_url": s.cfg.PublicURL + "/r/" + slug})
 }
 

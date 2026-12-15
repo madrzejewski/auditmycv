@@ -4,6 +4,8 @@ The engine version is the version of the analysis logic (checks, parsers,
 extractors, score). Bump it whenever a report could change for the same PDF:
 users can then refresh their reports with it.
 
+- **2.2.2**: isolate the temporary files of concurrent analyses and update the
+  OpenResume text reader to PDF.js 6.5.438.
 - **2.2.1**: hardening, same checks. pdfminer.six and pypdf run in child processes
   with their own memory (384 MiB), CPU (15 s) and time limits, and every external
   tool only gets the time left under a 40-second deadline: a small hostile PDF

@@ -19,11 +19,14 @@ type Sender interface {
 	Send(ctx context.Context, to, subject, body string) error
 }
 
-func New(cfg config.SMTP, log *slog.Logger) Sender {
-	if cfg.Host == "" {
-		return logSender{log: log}
+func New(cfg *config.Config, log *slog.Logger) (Sender, error) {
+	if err := cfg.ValidateMail(); err != nil {
+		return nil, err
 	}
-	return &smtpSender{cfg: cfg}
+	if strings.TrimSpace(cfg.SMTP.Host) == "" {
+		return logSender{log: log}, nil
+	}
+	return &smtpSender{cfg: cfg.SMTP}, nil
 }
 
 type logSender struct{ log *slog.Logger }

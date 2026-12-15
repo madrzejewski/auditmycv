@@ -62,7 +62,7 @@ func runOps(args []string) error {
 		return err
 	}
 	defer st.Close()
-	if err := st.Migrate(ctx); err != nil {
+	if err := st.Migrate(ctx, cfg.Limits.Retention); err != nil {
 		return err
 	}
 	files, err := storage.New(cfg.StorageDir, cfg.StorageKey)
@@ -212,7 +212,7 @@ func (o *ops) users(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := o.st.SetEmail(o.ctx, u.ID, email); err != nil {
+		if err := o.st.SetEmail(o.ctx, u, email); err != nil {
 			return err
 		}
 		o.record("admin_user_email", u.ID, "", map[string]any{"from": u.Email, "to": email})
@@ -231,10 +231,12 @@ func (o *ops) users(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := o.st.SetPassword(o.ctx, u.ID, hash); err != nil {
+		if !u.Verified() {
+			return errors.New("confirm the email address before setting a password")
+		}
+		if _, err := o.st.SetPassword(o.ctx, u, hash); err != nil {
 			return err
 		}
-		_, _ = o.st.RevokeSessions(o.ctx, u.ID)
 		o.record("admin_user_password", u.ID, "", nil)
 		fmt.Println("password set for", u.Email)
 		if at(args, 2) == "" {
@@ -269,8 +271,8 @@ func (o *ops) runs(args []string) error {
 			if r.UserEmail != nil {
 				who = *r.UserEmail
 			}
-			fmt.Printf("%s  %-8s %-14s att=%d  %s  scan=%s  %s  %s\n", r.ID, r.Status, deref(r.ErrorCode), r.Attempts,
-				r.CreatedAt.Format(time.DateTime), r.ScanID, deref(r.RunnerName), who)
+			fmt.Printf("%s  %-8s %-14s att=%d  %s  scan_ref=%s  %s  %s\n", r.ID, r.Status, deref(r.ErrorCode), r.Attempts,
+				r.CreatedAt.Format(time.DateTime), store.ScanAuditTarget(r.ScanID), deref(r.RunnerName), who)
 		}
 		return nil
 	case "requeue":
@@ -285,7 +287,7 @@ func (o *ops) runs(args []string) error {
 		if _, err := o.st.RequeueRun(o.ctx, id); err != nil {
 			return errors.New("run already done")
 		}
-		o.record("admin_run_requeue", deref(run.UserID), id, map[string]any{"scan": run.ScanID})
+		o.record("admin_run_requeue", deref(run.UserID), id, nil)
 		fmt.Println("requeued", id)
 		return nil
 	case "cancel":
@@ -297,7 +299,7 @@ func (o *ops) runs(args []string) error {
 		if err := o.st.CancelRun(o.ctx, id); err != nil {
 			return errors.New("run is neither queued nor running")
 		}
-		o.record("admin_run_cancel", deref(run.UserID), id, map[string]any{"scan": run.ScanID})
+		o.record("admin_run_cancel", deref(run.UserID), id, nil)
 		fmt.Println("cancelled", id)
 		return nil
 	case "requeue-stuck":

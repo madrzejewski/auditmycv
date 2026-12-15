@@ -1,9 +1,15 @@
 package httpx
 
 import (
+	"bytes"
+	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"testing"
+
+	"atscan/internal/metrics"
 )
 
 func TestClientIP(t *testing.T) {
@@ -43,5 +49,29 @@ func TestLimiterPeek(t *testing.T) {
 	}
 	if !l.Peek("other") {
 		t.Fatal("keys are independent")
+	}
+}
+
+func TestLogUsesRoutePatterns(t *testing.T) {
+	var out bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&out, nil))
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/scans/{id}", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("GET /err/{id}", func(w http.ResponseWriter, r *http.Request) { panic(r.PathValue("id")) })
+	handler := metrics.Middleware(Log(log, Recover(log, metrics.Route(mux))))
+	for _, tt := range []struct {
+		path, pattern string
+		status        int
+	}{
+		{"/api/scans/private-marker?q=private-marker", "GET /api/scans/{id}", 204},
+		{"/err/private-marker", "GET /err/{id}", 500},
+		{"/unknown/private-marker", "unmatched", 404},
+	} {
+		out.Reset()
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest("GET", tt.path, nil))
+		if w.Code != tt.status || strings.Contains(out.String(), "private-marker") || !strings.Contains(out.String(), tt.pattern) {
+			t.Errorf("wrong status or unsafe route record: %d %s", w.Code, out.String())
+		}
 	}
 }

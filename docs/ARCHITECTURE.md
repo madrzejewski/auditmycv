@@ -59,14 +59,15 @@ code, the `title` is an English fallback.
 | --- | --- | --- | --- |
 | GET | `/api/config` | – | limits, enabled features |
 | GET | `/api/me` | – | user, daily limits and today's usage |
-| POST | `/api/auth/signup` | – | `{email, password?}` |
+| POST | `/api/auth/signup` | – | sends an email link; set an optional password from the verified account |
 | POST | `/api/auth/login` | – | `{email, password}` |
 | POST | `/api/auth/magic/request` | – | sends a sign-in link (creates the account if needed) |
-| POST | `/api/auth/magic/verify` | – | `{token, kind}` → session |
+| POST | `/api/auth/magic/verify` | – | `{token, kind}` → session in the requesting browser, or `confirm_email` with the recipient; confirm that address in a second POST |
 | POST | `/api/auth/logout` · `/password` · `/verify/resend` | session | |
 | GET | `/api/captcha` | – | proof-of-work challenge (`X-Captcha` on anonymous uploads, sign-in, sign-up) |
 | POST | `/api/scans` | – | upload (anonymous: captcha) |
 | GET | `/api/scans` | session | history |
+| POST | `/api/me/scans/import` | verified session | import this browser’s anonymous reports into the account named by `confirm_email` |
 | GET / DELETE | `/api/scans/{id}` | owner | report / deletion |
 | POST | `/api/scans/{id}/ai/cv` | session | AI summary |
 | PUT | `/api/scans/{id}/job` | session | `{text}`: job ad and comparison |
@@ -89,7 +90,13 @@ Every request from the website carries `?lang=fr|en`: the API writes emails, AI 
 language.
 
 "Owner": the account, or for an anonymous scan the browser holding the `atscan_claim` cookie (only its SHA-256 is
-stored). Someone else's scan answers 404, like a scan that does not exist.
+stored). The reports dashboard offers a separate import action that displays and confirms the destination email.
+Someone else's private scan answers 404, like a scan that does not exist.
+
+Migration 00002 expires legacy sessions and email links, and clears all saved password hashes. Older releases
+allowed passwords to be set before email verification and sessions opened before promotion to change an
+administrator’s password. Account holders can sign in with a new email link and choose a new password.
+Operators can also restore an administrator’s password with `create-admin`. Accounts, roles and reports are preserved.
 
 ## Keywords, job families and statistics
 

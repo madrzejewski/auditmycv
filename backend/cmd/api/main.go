@@ -92,10 +92,6 @@ func createAdmin(args []string) error {
 			return errors.New("password from stdin: at least 12 characters")
 		}
 	}
-	hash, err := auth.HashPassword(password)
-	if err != nil {
-		return err
-	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -106,13 +102,18 @@ func createAdmin(args []string) error {
 		return err
 	}
 	defer st.Close()
-	if err := st.Migrate(ctx); err != nil {
+	if err := st.Migrate(ctx, cfg.Limits.Retention); err != nil {
 		return err
 	}
-	if _, err := st.UpsertAdmin(ctx, email, hash); err != nil {
+	changed, err := auth.EnsureAdmin(ctx, st, email, password)
+	if err != nil {
 		return err
 	}
-	fmt.Printf("admin ready: %s\n", email)
+	if changed {
+		fmt.Printf("admin updated: %s\n", email)
+	} else {
+		fmt.Printf("admin unchanged: %s\n", email)
+	}
 	if len(args) == 1 {
 		fmt.Printf("password:    %s\n", password)
 	}
@@ -131,7 +132,7 @@ func admin(args []string) error {
 		return err
 	}
 	defer st.Close()
-	if err := st.Migrate(ctx); err != nil {
+	if err := st.Migrate(ctx, cfg.Limits.Retention); err != nil {
 		return err
 	}
 	enc := json.NewEncoder(os.Stdout)
@@ -183,6 +184,10 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	sender, err := mail.New(cfg, log)
+	if err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -191,7 +196,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer st.Close()
-	if err := st.Migrate(ctx); err != nil {
+	if err := st.Migrate(ctx, cfg.Limits.Retention); err != nil {
 		return err
 	}
 	// The keyword catalogue lives in the code (internal/skills/catalog.txt):
@@ -211,7 +216,7 @@ func run(log *slog.Logger) error {
 
 	srv := api.New(api.Deps{
 		Cfg: cfg, Store: st, Files: files, Auth: auth.New(st, cfg.Prod()),
-		Queue: queue, Mail: mail.New(cfg.SMTP, log), Log: log,
+		Queue: queue, Mail: sender, Log: log,
 	}).HTTPServer()
 
 	metrics.Build("api")

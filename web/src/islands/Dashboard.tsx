@@ -2,9 +2,9 @@
 import { api, ApiError, type Me, type ScanListItem } from "../lib/api";
 import { path, type Lang } from "../i18n/routes";
 import type { AppDict } from "../i18n/app";
-import { useLoad, useT } from "./hooks";
+import { useAction, useLoad, useT } from "./hooks";
 import { Gate } from "./Gate";
-import { Intro, Status } from "./ui";
+import { Button, Intro, Message, Status } from "./ui";
 import UploadFlow from "./UploadFlow";
 
 type Data = { me: Me; scans: ScanListItem[] };
@@ -13,6 +13,7 @@ const busy = (s: ScanListItem["status"]) => s === "queued" || s === "running";
 
 export default function Dashboard({ lang, eyebrow, title, lead }: { lang: Lang; eyebrow: string; title: string; lead: string }) {
   const t = useT(lang);
+  const importing = useAction(t);
   const [load, reload] = useLoad<Data>(
     async () => {
       const me = await api.me();
@@ -30,6 +31,17 @@ export default function Dashboard({ lang, eyebrow, title, lead }: { lang: Lang; 
         {({ me, scans }) => (
           <>
             <Quotas me={me} t={t} />
+            {me.can_import && me.user && (
+              <section className="card mt-4 flex flex-col items-start gap-3 p-6">
+                <h2 className="text-h3 text-ink">{t.dashboard.browserReports}</h2>
+                <p className="text-body text-muted">{t.dashboard.importHelp}</p>
+                <Button disabled={importing.pending} onClick={async () => {
+                  const email = me.user?.email;
+                  if (email && await importing.run(() => api.importScans(email))) reload();
+                }}>{t.dashboard.importTo(me.user.email)}</Button>
+                {importing.error && <Message tone="error" title={importing.error} role="alert" />}
+              </section>
+            )}
             {scans.length === 0 ? (
               <section className="flex flex-col gap-4 pt-7 pb-12" aria-labelledby="empty-title">
                 <h2 id="empty-title" className="title-section">

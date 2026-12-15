@@ -30,3 +30,17 @@ func TestTranslateFinding(t *testing.T) {
 		t.Errorf("fr %d / en %d entries", len(findingTexts["fr"]), len(findingTexts["en"]))
 	}
 }
+
+func TestPublicFindingCatalogue(t *testing.T) {
+	for lang, catalog := range findingTexts {
+		for code := range catalog {
+			title, _, ok := PublicFinding(lang, code)
+			if !ok || title == "" || placeholder.MatchString(title) {
+				t.Errorf("missing public label for %s/%s", lang, code)
+			}
+		}
+		if _, _, ok := PublicFinding(lang, "uncatalogued"); ok {
+			t.Error("uncatalogued finding has a public label")
+		}
+	}
+}

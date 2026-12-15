@@ -5,170 +5,165 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
+	"reflect"
 	"slices"
+	"strconv"
+	"strings"
+
+	"atscan/internal/runnerapi"
 )
 
-// The create body is checked as an allow list: a field is either checked
-// below, or must be absent or empty. Field names are matched exactly, and
-// Docker matches them without regard to case: "privileged" is not a checked
-// name, so it must be empty too. A field added by a future Docker is
-// refused until it is reviewed here.
-
-// Free fields: any value (limits and plumbing that cannot widen access).
-var freeConfig = []string{"Hostname", "Env", "AttachStdin", "AttachStdout", "AttachStderr",
-	"OpenStdin", "StdinOnce", "StopTimeout", "StopSignal"}
-
-var freeHost = []string{"Memory", "MemorySwap", "MemoryReservation", "NanoCpus", "CpuShares",
-	"CpuPeriod", "CpuQuota", "Ulimits", "AutoRemove", "ConsoleSize", "OomScoreAdj", "MemorySwappiness"}
-
-var reUser = regexp.MustCompile(`^[1-9][0-9]*:[1-9][0-9]*$`)
-
-// Check returns why a /containers/create body is not a sandbox, or nil.
-func (p Policy) Check(body []byte) error {
-	var c map[string]json.RawMessage
-	if err := strictDecode(body, &c); err != nil {
-		return fmt.Errorf("body: %w", err)
-	}
-	host := map[string]json.RawMessage{}
-	if raw, ok := c["HostConfig"]; ok && !isEmpty(raw) {
-		if err := strictDecode(raw, &host); err != nil {
-			return fmt.Errorf("HostConfig: %w", err)
-		}
-	}
-	for k, v := range c {
-		var err error
-		switch k {
-		case "HostConfig":
-			continue
-		case "Image":
-			var img string
-			if json.Unmarshal(v, &img) != nil || !slices.Contains(p.Images, img) {
-				err = errors.New("image not allowed")
-			}
-		case "User":
-			var u string
-			if json.Unmarshal(v, &u) != nil || !reUser.MatchString(u) {
-				err = errors.New("must be a numeric non-root uid:gid")
-			}
-		case "Labels":
-			var l map[string]string
-			if json.Unmarshal(v, &l) != nil || len(l) != 1 || l[SandboxLabel] != "1" {
-				err = errors.New("only the sandbox label")
-			}
-		case "NetworkingConfig":
-			err = checkNetworking(v)
-		default:
-			if !slices.Contains(freeConfig, k) && !isEmpty(v) {
-				err = errors.New("not allowed")
-			}
-		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", k, err)
-		}
-	}
-	if _, ok := c["Labels"]; !ok {
-		return errors.New("Labels: the sandbox label is required")
-	}
-	if _, ok := c["User"]; !ok {
-		return errors.New("User: required")
-	}
-	return p.checkHost(host)
+// Only these fields ever reach Docker. The CLI includes additional empty
+// defaults depending on its version. They are discarded, not forwarded.
+type sandboxConfig struct {
+	User, Image                                                   string
+	AttachStdin, AttachStdout, AttachStderr, OpenStdin, StdinOnce bool
+	Env                                                           []string
+	Labels                                                        map[string]string
+	StopTimeout                                                   int
+	HostConfig                                                    sandboxHost
 }
 
-func (p Policy) checkHost(h map[string]json.RawMessage) error {
-	str := func(k string) string {
-		var s string
-		_ = json.Unmarshal(h[k], &s)
-		return s
+type ulimit struct {
+	Name       string
+	Soft, Hard int64
+}
+
+type sandboxHost struct {
+	Runtime                                 string `json:",omitempty"`
+	NetworkMode, IpcMode                    string
+	ReadonlyRootfs, AutoRemove              bool
+	CapDrop, SecurityOpt                    []string
+	LogConfig                               struct{ Type string }
+	Tmpfs                                   map[string]string
+	Memory, MemorySwap, NanoCpus, PidsLimit int64
+	Ulimits                                 []ulimit
+}
+
+func (p Policy) createBody(body []byte) ([]byte, error) {
+	var config, host map[string]json.RawMessage
+	if !json.Valid(body) {
+		return nil, errors.New("invalid create JSON")
 	}
-	if str("NetworkMode") != "none" {
-		return errors.New("HostConfig.NetworkMode: must be none")
+	if err := checkJSONValue(json.NewDecoder(bytes.NewReader(body))); err != nil {
+		return nil, err
 	}
-	if str("Runtime") != p.Runtime {
-		return fmt.Errorf("HostConfig.Runtime: must be %q", p.Runtime)
+	if err := json.Unmarshal(body, &config); err != nil {
+		return nil, err
 	}
-	var ro bool
-	if json.Unmarshal(h["ReadonlyRootfs"], &ro) != nil || !ro {
-		return errors.New("HostConfig.ReadonlyRootfs: must be true")
+	if err := json.Unmarshal(config["HostConfig"], &host); err != nil {
+		return nil, err
 	}
-	var pids int64
-	if json.Unmarshal(h["PidsLimit"], &pids) != nil || pids <= 0 {
-		return errors.New("HostConfig.PidsLimit: required")
+	var image string
+	if json.Unmarshal(config["Image"], &image) != nil || !slices.Contains(p.Images, image) {
+		return nil, errors.New("image not allowed")
 	}
-	var mem int64
-	if json.Unmarshal(h["Memory"], &mem) != nil || mem <= 0 {
-		return errors.New("HostConfig.Memory: required")
+	var memory int64
+	if json.Unmarshal(host["Memory"], &memory) != nil || memory <= 0 || memory > p.MemoryBytes {
+		return nil, errors.New("memory outside sandbox budget")
 	}
-	for k, v := range h {
-		var err error
-		switch k {
-		case "NetworkMode", "Runtime", "ReadonlyRootfs", "PidsLimit":
-		case "CapDrop":
-			var caps []string
-			if json.Unmarshal(v, &caps) != nil || !slices.Contains(caps, "ALL") {
-				err = errors.New("must drop ALL")
-			}
-		case "SecurityOpt":
-			var opts []string
-			if json.Unmarshal(v, &opts) != nil || len(opts) == 0 {
-				err = errors.New("must set no-new-privileges")
-			}
-			for _, o := range opts {
-				if o != "no-new-privileges:true" && o != "no-new-privileges" {
-					err = fmt.Errorf("%q not allowed", o)
+	var env []string
+	if json.Unmarshal(config["Env"], &env) != nil || len(env) != 2 {
+		return nil, errors.New("expected page and text limits")
+	}
+	seen := map[string]bool{}
+	for _, pair := range env {
+		k, v, ok := strings.Cut(pair, "=")
+		maxValue := map[string]int{"ATSCAN_MAX_PAGES": runnerapi.MaxPages, "ATSCAN_MAX_CHARS": runnerapi.MaxChars}[k]
+		n, err := strconv.Atoi(v)
+		if !ok || seen[k] || err != nil || n <= 0 || n > maxValue || strconv.Itoa(n) != v {
+			return nil, errors.New("invalid analyzer limits")
+		}
+		seen[k] = true
+	}
+	c := sandboxConfig{User: "65534:65534", Image: image, Env: env, Labels: map[string]string{SandboxLabel: "1"},
+		AttachStdin: true, AttachStdout: true, AttachStderr: true, OpenStdin: true, StdinOnce: true, StopTimeout: 1,
+		HostConfig: sandboxHost{Runtime: p.Runtime, NetworkMode: "none", IpcMode: "none", ReadonlyRootfs: true, AutoRemove: true,
+			CapDrop: []string{"ALL"}, SecurityOpt: []string{"no-new-privileges:true"},
+			Tmpfs: map[string]string{"/tmp": "rw,noexec,nosuid,nodev,size=64m"}, Memory: memory, MemorySwap: memory,
+			NanoCpus: 1_000_000_000, PidsLimit: 64,
+			Ulimits: []ulimit{{"core", 0, 0}, {"fsize", 67108864, 67108864}, {"nofile", 256, 256}}}}
+	c.HostConfig.LogConfig.Type = "none"
+
+	profile, err := json.Marshal(c)
+	if err != nil {
+		return nil, err
+	}
+	var expected, expectedHost map[string]json.RawMessage
+	_ = json.Unmarshal(profile, &expected)
+	_ = json.Unmarshal(expected["HostConfig"], &expectedHost)
+	delete(expected, "HostConfig")
+	delete(config, "HostConfig")
+	if network, ok := config["NetworkingConfig"]; ok {
+		if err := checkNetworking(network); err != nil {
+			return nil, err
+		}
+		delete(config, "NetworkingConfig")
+	}
+	if err := checkFields(config, expected); err != nil {
+		return nil, err
+	}
+	// The CLI's order for --ulimit is unspecified.
+	var limits []ulimit
+	if json.Unmarshal(host["Ulimits"], &limits) != nil {
+		return nil, errors.New("invalid ulimits")
+	}
+	slices.SortFunc(limits, func(a, b ulimit) int { return strings.Compare(a.Name, b.Name) })
+	if !slices.Equal(limits, c.HostConfig.Ulimits) {
+		return nil, errors.New("invalid ulimits")
+	}
+	delete(host, "Ulimits")
+	delete(expectedHost, "Ulimits")
+	// These are Docker CLI defaults. Drop them from the daemon request.
+	for k, values := range map[string][]string{
+		"ConsoleSize":      {"[0,0]"},
+		"MemorySwappiness": {"-1", "null"},
+		"RestartPolicy":    {`{"Name":"no","MaximumRetryCount":0}`, `{"Name":"","MaximumRetryCount":0}`, `{"Name":"no"}`},
+		"CgroupnsMode":     {`"private"`, `""`},
+		"MaskedPaths":      {"null"}, "ReadonlyPaths": {"null"},
+	} {
+		if val, ok := host[k]; ok {
+			accepted := false
+			for _, value := range values {
+				if jsonEqual(val, []byte(value)) {
+					accepted = true
+					break
 				}
 			}
-		case "IpcMode":
-			if s := str(k); s != "" && s != "none" && s != "private" {
-				err = errors.New("must be none or private")
+			if !accepted {
+				return nil, fmt.Errorf("invalid %s", k)
 			}
-		case "CgroupnsMode":
-			if s := str(k); s != "" && s != "private" {
-				err = errors.New("must be private")
-			}
-		case "RestartPolicy":
-			var rp struct{ Name string }
-			if json.Unmarshal(v, &rp) != nil || (rp.Name != "" && rp.Name != "no") {
-				err = errors.New("must be no")
-			}
-		case "LogConfig":
-			var lc struct {
-				Type   string
-				Config map[string]string
-			}
-			if json.Unmarshal(v, &lc) != nil || lc.Type != "none" || len(lc.Config) > 0 {
-				err = errors.New("must be none")
-			}
-		case "Tmpfs":
-			var t map[string]string
-			if json.Unmarshal(v, &t) != nil {
-				err = errors.New("bad value")
-			}
-			for dst := range t {
-				if dst != "/tmp" {
-					err = fmt.Errorf("%q not allowed", dst)
-				}
-			}
-		case "MaskedPaths", "ReadonlyPaths":
-			// An empty list unmasks /proc and /sys: only the default (null).
-			if !bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
-				err = errors.New("not allowed")
-			}
-		default:
-			if !slices.Contains(freeHost, k) && !isEmpty(v) {
-				err = errors.New("not allowed")
-			}
-		}
-		if err != nil {
-			return fmt.Errorf("HostConfig.%s: %w", k, err)
+			delete(host, k)
 		}
 	}
-	if _, ok := h["CapDrop"]; !ok {
-		return errors.New("HostConfig.CapDrop: must drop ALL")
+	if jsonEqual(host["LogConfig"], []byte(`{"Type":"none","Config":{}}`)) ||
+		jsonEqual(host["LogConfig"], []byte(`{"Type":"none","Config":null}`)) {
+		host["LogConfig"] = expectedHost["LogConfig"]
 	}
-	if _, ok := h["SecurityOpt"]; !ok {
-		return errors.New("HostConfig.SecurityOpt: must set no-new-privileges")
+	if err := checkFields(host, expectedHost); err != nil {
+		return nil, err
+	}
+	return profile, nil
+}
+
+func jsonEqual(a, b []byte) bool {
+	var x, y any
+	left, right := json.NewDecoder(bytes.NewReader(a)), json.NewDecoder(bytes.NewReader(b))
+	left.UseNumber()
+	right.UseNumber()
+	return left.Decode(&x) == nil && right.Decode(&y) == nil && reflect.DeepEqual(x, y)
+}
+
+func checkFields(got, expected map[string]json.RawMessage) error {
+	for k, value := range expected {
+		if !jsonEqual(got[k], value) {
+			return fmt.Errorf("unexpected or missing %s", k)
+		}
+	}
+	for k, value := range got {
+		if _, ok := expected[k]; !ok && !isEmpty(value) {
+			return fmt.Errorf("unexpected %s", k)
+		}
 	}
 	return nil
 }
@@ -178,7 +173,7 @@ func checkNetworking(v json.RawMessage) error {
 		return nil
 	}
 	var n map[string]json.RawMessage
-	if err := strictDecode(v, &n); err != nil {
+	if err := json.Unmarshal(v, &n); err != nil {
 		return err
 	}
 	for k, raw := range n {
@@ -201,52 +196,37 @@ func checkNetworking(v json.RawMessage) error {
 	return nil
 }
 
-// strictDecode refuses a key given twice: Go keeps the last one, a checker
-// reading the first would be fooled.
-func strictDecode(b []byte, into *map[string]json.RawMessage) error {
-	dec := json.NewDecoder(bytes.NewReader(b))
+// Reject duplicate field names (including case variants) at every depth.
+func checkJSONValue(dec *json.Decoder) error {
 	t, err := dec.Token()
-	if err != nil || t != json.Delim('{') {
-		return errors.New("not an object")
-	}
-	seen := map[string]bool{}
-	for dec.More() {
-		t, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		k, _ := t.(string)
-		lk := lower(k)
-		if seen[lk] {
-			return fmt.Errorf("duplicate key %q", k)
-		}
-		seen[lk] = true
-		var raw json.RawMessage
-		if err := dec.Decode(&raw); err != nil {
-			return err
-		}
-		if *into == nil {
-			*into = map[string]json.RawMessage{}
-		}
-		(*into)[k] = raw
-	}
-	if _, err := dec.Token(); err != nil {
+	if err != nil {
 		return err
 	}
-	if dec.More() {
-		return errors.New("trailing data")
+	if t != json.Delim('{') && t != json.Delim('[') {
+		return nil
 	}
-	return nil
-}
-
-func lower(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if 'A' <= c && c <= 'Z' {
-			b[i] = c + 32
+	var seen map[string]bool
+	if t == json.Delim('{') {
+		seen = make(map[string]bool)
+	}
+	for dec.More() {
+		if seen != nil {
+			t, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			k := strings.ToLower(t.(string))
+			if seen[k] {
+				return fmt.Errorf("duplicate field %q", k)
+			}
+			seen[k] = true
+		}
+		if err := checkJSONValue(dec); err != nil {
+			return err
 		}
 	}
-	return string(b)
+	_, err = dec.Token()
+	return err
 }
 
 // isEmpty: null, false, 0, "", [] or {}.

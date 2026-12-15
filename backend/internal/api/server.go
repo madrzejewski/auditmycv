@@ -121,6 +121,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/auth/verify/resend", rl(s.limitAuth, s.requireUser(s.handleResendVerify)))
 
 	mux.Handle("POST /api/scans", rl(s.limitUpload, http.HandlerFunc(s.handleUpload)))
+	mux.Handle("POST /api/me/scans/import", s.requireUser(s.handleClaimScans))
 	mux.Handle("GET /api/scans", s.requireUser(s.handleListScans))
 	mux.HandleFunc("GET /api/scans/{id}", s.handleGetScan)
 	mux.HandleFunc("DELETE /api/scans/{id}", s.handleDeleteScan)
@@ -181,8 +182,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	h = httpx.SecureHeaders(s.cfg.Prod(), h)
 	h = httpx.Recover(s.log, h)
-	h = metrics.Middleware(h)
 	h = httpx.Log(s.log, h)
+	h = metrics.Middleware(h)
 	return h
 }
 

@@ -12,7 +12,7 @@
 //	RUNNER_NAME                name shown to operators (default: hostname)
 //	RUNNER_LABELS              key=value,key=value (e.g. zone=fr-par,driver=kata)
 //	RUNNER_REGISTRATION_TOKEN  register only: the API's RUNNER_REGISTRATION_TOKEN
-//	                           (or, self-hosting, read from ATSCAN_SECRETS_DIR)
+//	                           (or, self-hosting, read from ATSCAN_REGISTRATION_DIR)
 //	RUNNER_SLOTS               parallel sandboxes (default 2)
 //	RUNNER_POLL                idle poll interval (default 3s)
 //	RUNNER_IMAGES              docker driver: engine images held here, comma-separated
@@ -98,9 +98,13 @@ func main() {
 
 func register() error {
 	api, tokenFile := os.Getenv("RUNNER_API_URL"), env("RUNNER_TOKEN_FILE", "/etc/atscan/runner.json")
+	if _, err := os.Stat(tokenFile); err == nil && os.Getenv("RUNNER_FORCE_REGISTER") != "true" {
+		fmt.Println("already registered:", tokenFile)
+		return nil
+	}
 	regToken := os.Getenv("RUNNER_REGISTRATION_TOKEN")
-	if dir := os.Getenv("ATSCAN_SECRETS_DIR"); regToken == "" && dir != "" {
-		// Self-hosting: the API generated it into the shared secrets volume.
+	if dir := env("ATSCAN_REGISTRATION_DIR", os.Getenv("ATSCAN_SECRETS_DIR")); regToken == "" && dir != "" {
+		// Self-hosting: the API generated it into its dedicated registration volume.
 		for range 60 {
 			if b, err := os.ReadFile(filepath.Join(dir, "runner_registration_token")); err == nil && len(b) > 32 {
 				regToken = strings.TrimSpace(string(b))
@@ -111,10 +115,6 @@ func register() error {
 	}
 	if api == "" || regToken == "" {
 		return errors.New("RUNNER_API_URL and RUNNER_REGISTRATION_TOKEN are required")
-	}
-	if _, err := os.Stat(tokenFile); err == nil && os.Getenv("RUNNER_FORCE_REGISTER") != "true" {
-		fmt.Println("already registered:", tokenFile)
-		return nil
 	}
 	host, _ := os.Hostname()
 	labels := map[string]string{}

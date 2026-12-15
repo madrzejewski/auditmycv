@@ -1,4 +1,4 @@
-"""Access control (OWASP A01): anonymous capability links, claim at signup,
+"""Access control (OWASP A01): anonymous capability links, explicit account import,
 private reports, sharing, projects. Accounts are created and deleted here."""
 import secrets
 
@@ -22,8 +22,10 @@ check("B is not owner", s.get("owner"), False)
 check("B cannot change the family", B.req("PUT", f"/api/scans/{sa}/family", {"family": "data"})[0], 404)
 check("B cannot delete", B.req("DELETE", f"/api/scans/{sa}")[0], 404)
 
-print("== A signs up in the same browser: the scan is claimed ==")
-check("A signup", A.signup(mail["a"], pw["a"])[0], 201)
+print("== A signs in and explicitly imports the scan ==")
+check("A signs in", A.verified_account(mail["a"], pw["a"])[0], 200)
+check("still anonymous before import", B.req("GET", f"/api/scans/{sa}")[0], 200)
+check("confirmed import", A.req("POST", "/api/me/scans/import", {"confirm_email": mail["a"]})[1]["imported"], 1)
 st, s = A.req("GET", f"/api/scans/{sa}")
 check("A still reads it", st, 200)
 check("A still owner", s.get("owner"), True)
@@ -32,8 +34,8 @@ check("scan listed in A's account", sa in [x["id"] for x in (lst.get("scans") if
 check("B lost access after the claim", B.req("GET", f"/api/scans/{sa}")[0], 404)
 
 print("== connected users: private by default ==")
-check("X signup", X.signup(mail["x"], pw["x"])[0], 201)
-check("Y signup", Y.signup(mail["y"], pw["y"])[0], 201)
+check("X signup", X.verified_account(mail["x"], pw["x"])[0], 200)
+check("Y signup", Y.verified_account(mail["y"], pw["y"])[0], 200)
 sx = X.upload()[1]["id"]
 X.wait(sx)
 check("Y cannot read X's scan", Y.req("GET", f"/api/scans/{sx}")[0], 404)

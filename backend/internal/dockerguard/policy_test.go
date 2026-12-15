@@ -9,7 +9,7 @@ import (
 // A sandbox create body as the docker CLI sends it (fields trimmed).
 const sandboxBody = `{
  "Hostname": "", "User": "65534:65534", "AttachStdin": true, "AttachStdout": true, "AttachStderr": true,
- "Tty": false, "OpenStdin": true, "StdinOnce": true, "Env": ["ATSCAN_MAX_PAGES=10"], "Cmd": null,
+ "Tty": false, "OpenStdin": true, "StdinOnce": true, "Env": ["ATSCAN_MAX_PAGES=10","ATSCAN_MAX_CHARS=60000"], "Cmd": null,
  "Image": "reg.example/ns/atscan-analyzer:2.2.1", "Volumes": null, "WorkingDir": "", "Entrypoint": null,
  "Labels": {"org.atscan.sandbox": "1"}, "StopTimeout": 1,
  "HostConfig": {
@@ -18,13 +18,13 @@ const sandboxBody = `{
   "CapDrop": ["ALL"], "IpcMode": "none", "Privileged": false, "ReadonlyRootfs": true,
   "SecurityOpt": ["no-new-privileges:true"], "Tmpfs": {"/tmp": "rw,noexec,nosuid,nodev,size=64m"},
   "Runtime": "kata", "Memory": 536870912, "MemorySwap": 536870912, "NanoCpus": 1000000000,
-  "PidsLimit": 64, "Ulimits": [{"Name": "nofile", "Hard": 256, "Soft": 256}], "MemorySwappiness": -1,
+  "PidsLimit": 64, "Ulimits": [{"Name": "nofile", "Hard": 256, "Soft": 256},{"Name":"core","Soft":0,"Hard":0},{"Name":"fsize","Soft":67108864,"Hard":67108864}], "MemorySwappiness": -1,
   "MaskedPaths": null, "ReadonlyPaths": null, "Devices": [], "ConsoleSize": [0, 0]
  },
  "NetworkingConfig": {"EndpointsConfig": {"none": {}}}
 }`
 
-var policy = Policy{Images: []string{"reg.example/ns/atscan-analyzer:2.2.1"}, Runtime: "kata"}
+var policy = Policy{Images: []string{"reg.example/ns/atscan-analyzer:2.2.1"}, Runtime: "kata", MemoryBytes: 512 << 20}
 
 // with returns the sandbox body changed by f.
 func with(t *testing.T, f func(c, h map[string]any)) []byte {
@@ -39,7 +39,7 @@ func with(t *testing.T, f func(c, h map[string]any)) []byte {
 }
 
 func TestSandboxAllowed(t *testing.T) {
-	if err := policy.Check([]byte(sandboxBody)); err != nil {
+	if _, err := policy.createBody([]byte(sandboxBody)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -96,7 +96,7 @@ func TestEscapesRefused(t *testing.T) {
 		"hostconfig lower": func(c, _ map[string]any) { c["hostconfig"] = map[string]any{"Privileged": true} },
 	}
 	for name, f := range cases {
-		if err := policy.Check(with(t, f)); err == nil {
+		if _, err := policy.createBody(with(t, f)); err == nil {
 			t.Errorf("%s: allowed", name)
 		}
 	}
@@ -104,11 +104,64 @@ func TestEscapesRefused(t *testing.T) {
 
 func TestDuplicateKeysRefused(t *testing.T) {
 	b := strings.Replace(sandboxBody, `"Privileged": false`, `"Privileged": false, "Privileged": true`, 1)
-	if err := policy.Check([]byte(b)); err == nil {
+	if _, err := policy.createBody([]byte(b)); err == nil {
 		t.Fatal("duplicate key allowed")
 	}
 	b = strings.Replace(sandboxBody, `"NetworkMode": "none"`, `"NetworkMode": "none", "networkMode": "host"`, 1)
-	if err := policy.Check([]byte(b)); err == nil {
+	if _, err := policy.createBody([]byte(b)); err == nil {
 		t.Fatal("case-folded duplicate allowed")
+	}
+}
+
+func TestCanonicalCreateProfile(t *testing.T) {
+	body := with(t, func(c, h map[string]any) {
+		c["UnusedClientDefault"] = nil
+		h["readonlypaths"] = nil
+	})
+	// The test fixture includes the canonical ReadonlyPaths. A duplicate,
+	// even an empty CLI default under another spelling, must be refused.
+	if _, err := policy.createBody(body); err == nil {
+		t.Fatal("duplicate field allowed")
+	}
+	body = with(t, func(c, h map[string]any) {
+		c["UnusedClientDefault"] = nil
+		delete(h, "ReadonlyPaths")
+		h["readonlypaths"] = []string{}
+	})
+	canonical, err := policy.createBody(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"UnusedClientDefault", "readonlypaths", "MaskedPaths", "NetworkingConfig", "ConsoleSize"} {
+		if strings.Contains(string(canonical), field) {
+			t.Errorf("%s reached the daemon", field)
+		}
+	}
+	var c sandboxConfig
+	if err := json.Unmarshal(canonical, &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.User != "65534:65534" || c.HostConfig.Memory != 512<<20 || c.HostConfig.MemorySwap != c.HostConfig.Memory || !c.HostConfig.ReadonlyRootfs || c.HostConfig.NetworkMode != "none" {
+		t.Fatal("unexpected canonical profile")
+	}
+}
+
+func TestCreateBudgets(t *testing.T) {
+	for name, change := range map[string]func(c, h map[string]any){
+		"memory":      func(_, h map[string]any) { h["Memory"] = 2 << 30 },
+		"swap":        func(_, h map[string]any) { h["MemorySwap"] = -1 },
+		"cpu":         func(_, h map[string]any) { h["NanoCpus"] = 2_000_000_000 },
+		"pids":        func(_, h map[string]any) { h["PidsLimit"] = 65 },
+		"tmpfs":       func(_, h map[string]any) { h["Tmpfs"] = map[string]string{"/tmp": "rw,size=128m"} },
+		"ulimits":     func(_, h map[string]any) { h["Ulimits"] = nil },
+		"pages":       func(c, _ map[string]any) { c["Env"] = []string{"ATSCAN_MAX_PAGES=51", "ATSCAN_MAX_CHARS=60000"} },
+		"text":        func(c, _ map[string]any) { c["Env"] = []string{"ATSCAN_MAX_PAGES=10", "ATSCAN_MAX_CHARS=2097153"} },
+		"environment": func(c, _ map[string]any) { c["Env"] = []string{"ATSCAN_MAX_PAGES=10", "UNRELATED=one"} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := policy.createBody(with(t, change)); err == nil {
+				t.Fatal("outside budget")
+			}
+		})
 	}
 }

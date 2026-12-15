@@ -27,6 +27,9 @@ concurrency:
 jobs:
   images:
     runs-on: artwork-docker-build
+    env:
+      CI_REGISTRY: ${{ vars.CI_REGISTRY }}
+      REGISTRY: ${{ vars.CI_REGISTRY }}/${{ gitea.repository_owner }}
     container:
       image: node:24-bookworm-slim
       volumes:
@@ -55,34 +58,34 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -eu
-          v="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
-          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not a version: $v"; exit 1; }
+          v=$(sh .gitea/release-version.sh "${INPUT_VERSION:-${GITHUB_REF_NAME#v}}")
           # Without the variable, docker login would silently target Docker Hub.
-          [ -n "${{ vars.CI_REGISTRY }}" ] || { echo "Gitea variable CI_REGISTRY is not set for this repository (org or repo settings > Actions > Variables)"; exit 1; }
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-          echo "REGISTRY=${{ vars.CI_REGISTRY }}/${{ gitea.repository_owner }}" >> "$GITHUB_ENV"
+          [ -n "$CI_REGISTRY" ] || { echo "Set CI_REGISTRY in Gitea Actions variables"; exit 1; }
+          printf 'VERSION=%s\n' "$v" >> "$GITHUB_ENV"
 
       - name: Log in to the registry
         env:
-          USER: ${{ secrets.CI_REGISTRY_USER }}
+          REGISTRY_USER: ${{ secrets.CI_REGISTRY_USER }}
           TOKEN: ${{ secrets.CI_REGISTRY_TOKEN }}
-        run: printf '%s' "$TOKEN" | docker login "${{ vars.CI_REGISTRY }}" -u "$USER" --password-stdin
+        run: printf '%s' "$TOKEN" | docker login "$CI_REGISTRY" -u "$REGISTRY_USER" --password-stdin
 
       - name: Application images
-        run: |
-          make push VERSION="$VERSION" REGISTRY="$REGISTRY" \
-            SITE_URL="${{ vars.SITE_URL || 'https://auditmycv.com' }}" \
-            PUBLIC_REPO_URL="${{ vars.PUBLIC_REPO_URL }}" PUBLIC_DONATE_URL="${{ vars.PUBLIC_DONATE_URL }}"
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://auditmycv.com' }}
+          PUBLIC_REPO_URL: ${{ vars.PUBLIC_REPO_URL }}
+          PUBLIC_DONATE_URL: ${{ vars.PUBLIC_DONATE_URL }}
+        run: make push
 
       - name: Analysis engine (only a new version)
         run: |
           engine="$REGISTRY/atscan-analyzer:$(cat analyzer/VERSION)"
-          if docker manifest inspect "$engine" >/dev/null 2>&1; then
+          state=$(sh .gitea/engine-tag-state.sh "$engine") || exit 1
+          if [ "$state" = present ]; then
             echo "$engine is already published"
           else
-            make release-engine REGISTRY="$REGISTRY"
+            make release-engine
           fi
 
       - name: Log out
         if: always()
-        run: docker logout "${{ vars.CI_REGISTRY }}" || true
+        run: docker logout "$CI_REGISTRY" || true

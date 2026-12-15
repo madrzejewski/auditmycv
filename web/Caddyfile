@@ -1,6 +1,13 @@
 # Serves the static site and routes the dynamic paths to the Go API.
 # TLS is terminated in front of this container (edge Caddy, see ansible/).
 {
+	# Proxy errors also contain the original request URI and Referer.
+	log default {
+		format filter {
+			request>uri delete
+			request>headers delete
+		}
+	}
 	admin off
 	auto_https off
 	servers {

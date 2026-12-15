@@ -4,6 +4,7 @@ atscan_ai_daily_token_budget: 5000000
 atscan_ai_concurrency: 4
 atscan_ai_max_input_chars: 20000
 
+# Set the SMTP server before deploying. Production sign-in links are delivered by email.
 smtp_host: ""
 smtp_port: 587
 smtp_username: ""

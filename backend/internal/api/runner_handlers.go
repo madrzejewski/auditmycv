@@ -115,7 +115,7 @@ func (s *Server) handleRunnerRequest(w http.ResponseWriter, r *http.Request, rn 
 		return
 	}
 	httpx.JSON(w, http.StatusOK, runnerapi.Job{
-		RunID: run.ID, EngineVersion: run.EngineVersion, MaxPages: s.cfg.Limits.MaxPages,
+		LeaseID: *run.LeaseID, EngineVersion: run.EngineVersion, MaxPages: s.cfg.Limits.MaxPages,
 		MaxChars: s.cfg.Limits.MaxChars, LeaseSeconds: int(RunLease.Seconds()),
 	})
 }
@@ -129,7 +129,7 @@ func (s *Server) handleRunnerPDF(w http.ResponseWriter, r *http.Request, rn *sto
 	pdf, err := s.files.Get(run.ScanID)
 	if err != nil {
 		// The file is gone (deleted by its owner meanwhile): fail the run.
-		_, _ = s.store.CompleteRun(r.Context(), run.ID, rn.ID, store.RunResult{ErrorCode: "file_missing"})
+		_, _ = s.store.CompleteRun(r.Context(), r.PathValue("id"), rn.ID, store.RunResult{ErrorCode: "file_missing"})
 		httpx.Error(w, http.StatusGone, "file_missing", "The PDF is no longer available.")
 		return
 	}
@@ -150,8 +150,10 @@ func (s *Server) handleRunnerHeartbeat(w http.ResponseWriter, r *http.Request, r
 
 func (s *Server) handleRunnerRelease(w http.ResponseWriter, r *http.Request, rn *store.Runner) {
 	// Expire the lease now: the requeue job hands it to another runner.
-	_, _ = s.store.Pool.Exec(r.Context(), `UPDATE analysis_runs SET lease_until = now() - interval '1 second'
-		WHERE id = $1 AND runner_id = $2 AND status = 'running'`, r.PathValue("id"), rn.ID)
+	if err := s.store.ReleaseLease(r.Context(), r.PathValue("id"), rn.ID); err != nil {
+		httpx.Error(w, http.StatusNotFound, "not_found", "No such leased job.")
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -183,7 +185,7 @@ func (s *Server) handleRunnerResult(w http.ResponseWriter, r *http.Request, rn *
 		in.OK, in.ErrorCode = false, "antivirus_missing"
 	case av != nil && av.Verdict == "infected":
 		in.OK, in.ErrorCode = false, "infected"
-		s.log.Warn("infected PDF refused", "run", run.ID, "scan", run.ScanID, "signature", av.Signature, "runner", rn.Name)
+		s.log.Warn("infected PDF refused", "run", run.ID, "signature", av.Signature, "runner", rn.Name)
 	}
 	if in.OK {
 		rep, err := report.Parse(bytes.NewReader(in.Report), s.cfg.Limits.MaxChars)
@@ -198,14 +200,12 @@ func (s *Server) handleRunnerResult(w http.ResponseWriter, r *http.Request, rn *
 			rep.Antivirus = nil // only the runner's own scan counts
 			if av != nil && av.Verdict == "clean" {
 				rep.Antivirus = &report.Antivirus{Engine: av.Engine, Signatures: av.Signatures, MS: av.MS}
-				s.status.sawScanner(av.Engine, av.Signatures)
 			}
 			data, _ := json.Marshal(rep)
 			hits, family, scores := cvSkills(rep)
 			res = store.RunResult{OK: true, Report: data, Pages: rep.Pages, Chars: rep.Chars, Score: rep.Score,
 				ImageDigest: res.ImageDigest, DurationMS: res.DurationMS, Skills: hits, Family: family, FamilyScores: scores}
-			tools, _ := json.Marshal(rep.Engine.Tools)
-			s.store.RecordEngineFacts(ctx, run.EngineVersion, res.ImageDigest, tools)
+			res.Tools, _ = json.Marshal(rep.Engine.Tools)
 		}
 	} else {
 		res.ErrorCode = in.ErrorCode
@@ -213,9 +213,12 @@ func (s *Server) handleRunnerResult(w http.ResponseWriter, r *http.Request, rn *
 			res.ErrorCode = "internal"
 		}
 	}
-	if _, err := s.store.CompleteRun(ctx, run.ID, rn.ID, res); err != nil {
+	if _, err := s.store.CompleteRun(ctx, r.PathValue("id"), rn.ID, res); err != nil {
 		httpx.Error(w, http.StatusConflict, "conflict", "Job already finished.")
 		return
+	}
+	if res.OK && av != nil && av.Verdict == "clean" {
+		s.status.sawScanner(av.Engine, av.Signatures)
 	}
 	if res.ErrorCode == "infected" {
 		_ = s.files.Delete(run.ScanID) // never keep a file flagged as malware

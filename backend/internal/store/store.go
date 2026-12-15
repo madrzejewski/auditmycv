@@ -8,6 +8,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -51,7 +52,7 @@ func (s *Store) Close() { s.Pool.Close() }
 const migrationLock = 7_201_406_431
 
 // Migrate applies the application schema (goose) and River's queue tables.
-func (s *Store) Migrate(ctx context.Context) error {
+func (s *Store) Migrate(ctx context.Context, retention time.Duration) error {
 	conn, err := s.Pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -66,7 +67,11 @@ func (s *Store) Migrate(ctx context.Context) error {
 	if err := goose.SetDialect("postgres"); err != nil {
 		return err
 	}
-	db := stdlib.OpenDBFromPool(s.Pool)
+	// Goose opens its own connections. Give each the configured lifetime for
+	// the one-time repair of historical expiry dates.
+	migrationCfg := s.Pool.Config().ConnConfig.Copy()
+	migrationCfg.RuntimeParams["atscan.retention"] = retention.String()
+	db := stdlib.OpenDB(*migrationCfg)
 	defer func(db *sql.DB) { _ = db.Close() }(db)
 	if err := goose.UpContext(ctx, db, "migrations"); err != nil {
 		return fmt.Errorf("goose: %w", err)

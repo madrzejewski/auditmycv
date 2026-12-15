@@ -165,6 +165,9 @@ Two accounts: a **push** account for CI, a read-only **pull** account for the ma
 vault). Deployments use **versioned tags, never `latest`**; the digest actually run is recorded with each
 analysis.
 
+The release job checks the engine tag before pushing. If multiple publishers have write access, enforce
+immutable engine tags in the registry to prevent two concurrent pushes from replacing the same version.
+
 **Update the application**: tag the release (`git tag v1.1.0 && git push gitea v1.1.0`); the Gitea workflow
 [.gitea/workflows/release.yml](../.gitea/workflows/release.yml) builds and pushes the images (and a new engine
 version, if any). Without CI, from your machine:
@@ -177,6 +180,29 @@ ansible-playbook playbooks/site.yml --ask-vault-pass
 
 The control plane is recreated (migrations run when the API starts, under a lock), then the runners are
 replaced 25 % at a time, each finishing the analyses in hand.
+
+### Upgrading an existing installation
+
+Configure SMTP and verify email delivery before upgrading the API and worker. Take a PostgreSQL backup and
+stop both old processes before applying the account migration. Start the new API and worker together.
+All control-plane processes that can run migrations, including operator commands, require `SMTP_HOST`
+outside development.
+The migration expires existing sign-in links and sessions and clears all saved passwords, including those of
+administrators. Accounts, roles and CVs stay in place. Users can request a new email link, sign in and choose
+a new password. The Ansible control role runs `create-admin` with the configured vault password for its
+administrator. For other administrators, request a fresh email link or run `/api create-admin EMAIL -` in
+the API container and supply the intended password on standard input.
+
+On the public deployment, distribute engine `2.2.2` to the runners and publish it with the release-engine
+playbook before retiring `2.2.1`. Existing reports keep their original engine version.
+Review access to older proxy and application logs and apply your retention policy to those copies.
+
+On an existing local Compose install, let queued and running analyses finish before replacing the runner.
+When using `compose.dev.yaml`, set `AUTO_PUBLISH_ENGINES=true` in the existing development `.env`,
+or publish `2.2.2` explicitly. After the new runner is online, run
+`docker compose exec api /api engine list`. Once `2.2.2` is available, retire the old version with
+`docker compose exec api /api engine retire 2.2.1` to move queued work to the current engine.
+Use `docker compose -f compose.dev.yaml` for both commands on the development stack.
 
 ## Ansible
 

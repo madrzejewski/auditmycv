@@ -22,12 +22,11 @@ def session_cookie(headers):
 
 try:
     print("== A07 authentication ==")
-    st, _, _ = X.raw("POST", "/api/auth/signup", {"email": ex, "password": px}, {"X-Captcha": X.captcha()})
-    check("signup", st, 201)
+    check("verified account", X.verified_account(ex, px)[0], 200)
     _, h, _ = Client("c").raw("POST", "/api/auth/login", {"email": ex, "password": px}, {"X-Captcha": X.captcha()})
     sess = session_cookie(h)
     check("session cookie HttpOnly + SameSite=Lax", "HttpOnly" in sess and "SameSite=Lax" in sess)
-    Y.signup(ey, py)
+    Y.verified_account(ey, py)
 
     times, codes = {"known": [], "unknown": []}, set()
     for i in range(3):

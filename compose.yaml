@@ -31,6 +31,7 @@ x-control-env: &control-env
   DATABASE_URL: postgres://atscan:${POSTGRES_PASSWORD:-atscan}@db:5432/atscan?sslmode=disable
   STORAGE_DIR: /data/uploads
   ATSCAN_SECRETS_DIR: /data/secrets
+  ATSCAN_REGISTRATION_DIR: /data/registration
   AUTO_PUBLISH_ENGINES: "true"
   DISABLE_QUOTAS: ${DISABLE_QUOTAS:-true}
   ANTIVIRUS_REQUIRED: ${ANTIVIRUS_REQUIRED:-false}
@@ -61,8 +62,9 @@ services:
     <<: *hardening
     build: { context: ., target: api, args: { VERSION: selfhost } }
     env_file: [{ path: .env, required: false }]
+    networks: [default, analysis]
     environment: *control-env
-    volumes: [uploads:/data/uploads, secrets:/data/secrets]
+    volumes: [uploads:/data/uploads, secrets:/data/secrets, registration:/data/registration]
     depends_on: { db: { condition: service_healthy } }
 
   worker:
@@ -70,8 +72,23 @@ services:
     build: { context: ., target: worker, args: { VERSION: selfhost } }
     env_file: [{ path: .env, required: false }]
     environment: *control-env
-    volumes: [uploads:/data/uploads, secrets:/data/secrets]
+    volumes: [uploads:/data/uploads, secrets:/data/secrets, registration:/data/registration]
     depends_on: { db: { condition: service_healthy } }
+
+  runner-register:
+    <<: *hardening
+    restart: "no"
+    build: { context: ., target: runner-register, args: { VERSION: selfhost } }
+    networks: [analysis]
+    environment:
+      RUNNER_API_URL: http://api:8080
+      RUNNER_NAME: local
+      RUNNER_LABELS: driver=process
+      RUNNER_TOKEN_FILE: /var/lib/atscan-runner/runner.json
+      RUNNER_REGISTRATION_TOKEN: ${RUNNER_REGISTRATION_TOKEN:-}
+      ATSCAN_REGISTRATION_DIR: /data/registration
+    volumes: [runner:/var/lib/atscan-runner, registration:/data/registration:ro]
+    depends_on: { api: { condition: service_healthy } }
 
   # Engine + runner in one image; the analyzer is a child process of the
   # runner (SANDBOX_DRIVER=process).
@@ -81,28 +98,23 @@ services:
       context: .
       dockerfile: analyzer/Dockerfile
       target: standalone
-      # ENGINE_IMAGE=atscan-analyzer:2.2.1 (or a registry image) skips building the engine.
+      # ENGINE_IMAGE=atscan-analyzer:2.2.2 (or a registry image) skips building the engine.
       args: { VERSION: selfhost, ENGINE_BASE: "${ENGINE_IMAGE:-engine}" }
     environment:
       RUNNER_API_URL: http://api:8080
-      RUNNER_NAME: local
-      RUNNER_LABELS: driver=process
-      # Read once, to register: the token set in .env if any, else the one the
-      # API generated into the secrets volume.
-      RUNNER_REGISTRATION_TOKEN: ${RUNNER_REGISTRATION_TOKEN:-}
-      ATSCAN_SECRETS_DIR: /data/secrets
       RUNNER_SLOTS: ${RUNNER_SLOTS:-2}
       SANDBOX_TIMEOUT: ${SANDBOX_TIMEOUT:-60s}
       CLAMAV_ADDR: ${CLAMAV_ADDR:-}
+    command: [run]
+    networks: [analysis]
     volumes:
-      - runner:/var/lib/atscan-runner
-      - secrets:/data/secrets:ro
+      - runner:/var/lib/atscan-runner:ro
       - clamav_socket:/run/clamav
     tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=512m"]
     mem_limit: ${RUNNER_MEMORY:-3g}
     pids_limit: 256
     stop_grace_period: 90s # drains: finishes the analyses in progress
-    depends_on: [api]
+    depends_on: { runner-register: { condition: service_completed_successfully } }
 
   # The website (static build) and the routing to the API.
   site:
@@ -115,7 +127,7 @@ services:
         PUBLIC_DONATE_URL: "${PUBLIC_DONATE_URL:-}"
         PUBLIC_REPO_URL: "${PUBLIC_REPO_URL:-}"
     environment: { API_UPSTREAM: "api:8080" }
-    ports: ["${PORT:-8080}:8080"]
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${PORT:-8080}:8080"]
     tmpfs: [/data, /config]
     depends_on: [api]
 
@@ -123,4 +135,5 @@ volumes:
   db:
   uploads:
   secrets:
+  registration:
   runner:

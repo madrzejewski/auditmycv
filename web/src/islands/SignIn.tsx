@@ -1,17 +1,12 @@
 // Sign in / sign up: a magic link by email (creates the account if needed),
 // or a password for those who set one.
 import { useEffect, useRef, useState } from "react";
+import { returnUrl } from "../lib/return-url";
 import { api } from "../lib/api";
 import { solveCaptcha } from "../lib/captcha";
 import { path, type Lang } from "../i18n/routes";
 import { param, useAction, useT } from "./hooks";
 import { Button, Field, LinkButton, Message, Icon } from "./ui";
-
-function nextUrl(lang: Lang) {
-  const next = param("next");
-  // Only same-site paths: never redirect to another origin.
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : path("reports", lang);
-}
 
 export default function SignIn({ lang }: { lang: Lang }) {
   const t = useT(lang);
@@ -33,7 +28,7 @@ export default function SignIn({ lang }: { lang: Lang }) {
   async function login() {
     if ((await run(async () => api.login(email.trim(), password, await solveCaptcha()))) !== undefined) {
       await api.me().catch(() => undefined);
-      window.location.assign(nextUrl(lang));
+      window.location.assign(returnUrl(param("next"), window.location.origin, path("reports", lang)));
     }
   }
 

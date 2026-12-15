@@ -18,6 +18,12 @@ import "encoding/json"
 
 const Prefix = "/runner/v1"
 
+// Largest budgets the API can assign and the Docker sandbox will accept.
+const (
+	MaxPages = 50
+	MaxChars = 2 << 20
+)
+
 type RegisterRequest struct {
 	RegistrationToken string            `json:"registration_token"`
 	Name              string            `json:"name"`
@@ -48,7 +54,8 @@ type JobRequest struct {
 }
 
 type Job struct {
-	RunID         string `json:"run_id"`
+	// The wire name is historical. The identifier changes on each assignment.
+	LeaseID       string `json:"run_id"`
 	EngineVersion string `json:"engine_version"`
 	MaxPages      int    `json:"max_pages"`
 	MaxChars      int    `json:"max_chars"`

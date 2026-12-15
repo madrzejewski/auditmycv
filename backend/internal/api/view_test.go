@@ -36,12 +36,37 @@ func TestViewIsComplete(t *testing.T) {
 	}
 }
 
-func TestRedact(t *testing.T) {
-	got := redact("Call +33 6 12 34 56 78 or jane@example.com, see https://jane.dev", shareTexts["en"])
-	want := "Call [phone] or [email], see [link]"
-	if got != want {
-		t.Errorf("got %q", got)
+func TestShareContainsOnlyPublicLabels(t *testing.T) {
+	const private = "Rivière des Érables"
+	s := &Server{cfg: &config.Config{PublicURL: "https://x"}}
+	sc := testScan(t)
+	rep := report.Report{Pages: 1, Score: 82, Text: private, Findings: []report.Finding{
+		{Code: "headline.ok", Level: "ok", Title: private, Detail: private, Params: map[string]string{"title": private}},
+		{Code: "unknown.old", Level: "warn", Title: private, Detail: private},
+		{Code: "fonts.problem", Level: "warn", Title: private, Detail: private},
+		{Code: "metadata.ok", Level: private, Title: private},
+	}}
+	sc.Report, _ = json.Marshal(rep)
+	sc.AICV, _ = json.Marshal(map[string]any{"headline": private, "summary": private, "keywords": []string{private}})
+	sc.AIJob, _ = json.Marshal(map[string]any{"title": private})
+	sc.Match, _ = json.Marshal(map[string]any{"score": 78, "must_found": []string{private}})
+	for lang, want := range map[string]string{"en": "Font problems", "fr": "Polices problématiques"} {
+		tx := shareTexts[lang]
+		v := s.publicScan(sc, tx)
+		if len(v.Findings) != 2 || v.Match == nil || *v.Match != 78 {
+			t.Fatalf("%s: expected the two catalogued findings and numeric match score", lang)
+		}
+		var buf strings.Builder
+		err := shareTmpl.Execute(&buf, map[string]any{"T": tx, "R": v})
+		if err != nil || strings.Contains(buf.String(), private) || !strings.Contains(buf.String(), want) {
+			t.Errorf("%s: wrong public content (err=%v, private=%v, public=%v)", lang, err, strings.Contains(buf.String(), private), strings.Contains(buf.String(), want))
+		}
 	}
+	sc.AIJob = json.RawMessage(`{"injection_detected":true}`)
+	if v := s.publicScan(sc, shareTexts["en"]); !v.NoIndex || v.Match != nil {
+		t.Error("flagged report should keep its noindex setting and withhold the match")
+	}
+
 }
 
 // The share page renders in both languages, with the findings translated.

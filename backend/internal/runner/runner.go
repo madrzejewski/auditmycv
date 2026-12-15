@@ -16,6 +16,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -298,7 +299,12 @@ func (r *Runner) call(ctx context.Context, method, path string, body any) (*http
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	return r.http.Do(req)
+	resp, err := r.http.Do(req)
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		err = urlErr.Err // transport errors include the lease URL; callers log the cause
+	}
+	return resp, err
 }
 
 func (r *Runner) request(ctx context.Context) (*runnerapi.Job, error) {
@@ -334,7 +340,7 @@ func (r *Runner) requestWith(ctx context.Context, in runnerapi.JobRequest) (*run
 }
 
 func (r *Runner) handle(ctx context.Context, job *runnerapi.Job) {
-	log := r.log.With("run", job.RunID, "engine", job.EngineVersion)
+	log := r.log.With("engine", job.EngineVersion)
 	var cap *runnerapi.Capability
 	for _, c := range r.capabilities() {
 		if c.Version == job.EngineVersion {
@@ -347,14 +353,14 @@ func (r *Runner) handle(ctx context.Context, job *runnerapi.Job) {
 	if cap == nil {
 		log.Error("job for an engine this runner does not have")
 		metrics.RunnerJobs.WithLabelValues("released").Inc()
-		r.release(ctx, job.RunID)
+		r.release(ctx, job.LeaseID)
 		return
 	}
-	pdf, err := r.download(ctx, job.RunID)
+	pdf, err := r.download(ctx, job.LeaseID)
 	if err != nil {
 		log.Error("download failed", "err", err)
 		metrics.RunnerJobs.WithLabelValues("released").Inc()
-		r.release(ctx, job.RunID)
+		r.release(ctx, job.LeaseID)
 		return
 	}
 	started := time.Now()
@@ -376,7 +382,7 @@ func (r *Runner) handle(ctx context.Context, job *runnerapi.Job) {
 			r.av.checked = time.Time{} // check clamd again before the next job
 			r.av.mu.Unlock()
 			clear(pdf)
-			r.release(ctx, job.RunID)
+			r.release(ctx, job.LeaseID)
 			return
 		}
 		avResult = &runnerapi.Antivirus{Engine: engine, Signatures: sigs, Verdict: "clean", MS: int(time.Since(t0).Milliseconds())}
@@ -387,7 +393,7 @@ func (r *Runner) handle(ctx context.Context, job *runnerapi.Job) {
 			clear(pdf)
 			log.Warn("infected PDF: not analyzed", "signature", v.Signature)
 			res := runnerapi.Result{ErrorCode: "infected", Antivirus: avResult, DurationMS: int(time.Since(started).Milliseconds())}
-			if err := r.send(ctx, job.RunID, res); err != nil {
+			if err := r.send(ctx, job.LeaseID, res); err != nil {
 				log.Error("result not delivered", "err", err)
 			}
 			return
@@ -404,7 +410,7 @@ func (r *Runner) handle(ctx context.Context, job *runnerapi.Job) {
 			case <-hbCtx.Done():
 				return
 			case <-time.After(every):
-				if resp, err := r.call(hbCtx, http.MethodPost, "/jobs/"+job.RunID+"/heartbeat", nil); err == nil {
+				if resp, err := r.call(hbCtx, http.MethodPost, "/jobs/"+job.LeaseID+"/heartbeat", nil); err == nil {
 					resp.Body.Close()
 				}
 			}
@@ -412,7 +418,7 @@ func (r *Runner) handle(ctx context.Context, job *runnerapi.Job) {
 	}()
 	sandboxStart := time.Now()
 	rep, err := r.sandbox.Run(ctx, sandbox.Job{
-		ID: job.RunID, Image: cap.Image, PDF: pdf,
+		ID: job.LeaseID, Image: cap.Image, PDF: pdf,
 		Limits: sandbox.Limits{MaxPages: job.MaxPages, MaxChars: job.MaxChars},
 	})
 	stopHB()
@@ -427,7 +433,7 @@ func (r *Runner) handle(ctx context.Context, job *runnerapi.Job) {
 	case err != nil:
 		log.Error("sandbox failed", "err", err)
 		metrics.RunnerJobs.WithLabelValues("released").Inc()
-		r.release(ctx, job.RunID) // infrastructure trouble: let another runner try
+		r.release(ctx, job.LeaseID) // infrastructure trouble: let another runner try
 		return
 	default:
 		res.OK = true
@@ -438,7 +444,7 @@ func (r *Runner) handle(ctx context.Context, job *runnerapi.Job) {
 		result = "ok"
 	}
 	metrics.RunnerJobs.WithLabelValues(result).Inc()
-	if err := r.send(ctx, job.RunID, res); err != nil {
+	if err := r.send(ctx, job.LeaseID, res); err != nil {
 		log.Error("result not delivered", "err", err)
 		return
 	}

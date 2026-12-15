@@ -23,6 +23,7 @@ export interface Me {
   unlimited: boolean;
   /** Email of the admin acting as this account ("log in as"). */
   impersonator?: string;
+  can_import?: boolean;
 }
 
 export interface Finding {
@@ -466,8 +467,9 @@ export const api = {
     request<{ status: string }>("POST", "/api/auth/login", { email, password }, { "X-Captcha": captcha }),
   magicRequest: (email: string, captcha: string) =>
     request<{ status: string }>("POST", "/api/auth/magic/request", { email }, { "X-Captcha": captcha }),
-  magicVerify: (token: string, kind: string) =>
-    request<{ status: string }>("POST", "/api/auth/magic/verify", { token, kind }),
+  magicVerify: (token: string, kind: string, confirm_email?: string) =>
+    request<{ status: "confirm_email"; email: string } | { status: "logged_in" }>("POST", "/api/auth/magic/verify", { token, kind, confirm_email }),
+  importScans: (confirm_email: string) => request<{ imported: number }>("POST", "/api/me/scans/import", { confirm_email }),
   logout: async () => {
     await request<void>("POST", "/api/auth/logout");
     setSignedIn(false);

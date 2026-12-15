@@ -228,11 +228,9 @@ func Middleware(next http.Handler) http.Handler {
 		start := time.Now()
 		rt := &route{}
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(sw, r.WithContext(context.WithValue(r.Context(), routeKey{}, rt)))
-		p := rt.pattern
-		if p == "" || p == "/api/" {
-			p = "unmatched"
-		}
+		r = r.WithContext(context.WithValue(r.Context(), routeKey{}, rt))
+		next.ServeHTTP(sw, r)
+		p := RoutePattern(r)
 		HTTPRequests.WithLabelValues(p, fmt.Sprint(sw.status)).Inc()
 		HTTPDuration.WithLabelValues(p).Observe(time.Since(start).Seconds())
 	})
@@ -242,11 +240,23 @@ func Middleware(next http.Handler) http.Handler {
 // r.Pattern on the request it was given, before calling the handler.
 func Route(mux http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			// All named application routes include a method. A redirect or
+			// fallback can yield a path instead of a registered pattern.
+			if rt, ok := r.Context().Value(routeKey{}).(*route); ok && !strings.HasPrefix(r.Pattern, "/") {
+				rt.pattern = r.Pattern
+			}
+		}()
 		mux.ServeHTTP(w, r)
-		if rt, ok := r.Context().Value(routeKey{}).(*route); ok {
-			rt.pattern = r.Pattern
-		}
 	})
+}
+
+// RoutePattern is shared by the access log, panic handler and metrics.
+func RoutePattern(r *http.Request) string {
+	if rt, ok := r.Context().Value(routeKey{}).(*route); ok && rt.pattern != "" {
+		return rt.pattern
+	}
+	return "unmatched"
 }
 
 type statusWriter struct {

@@ -77,9 +77,10 @@ Everything works without configuration. To change something, create a `.env` fil
 | Setting | What it does |
 | --- | --- |
 | `PORT=8080` | the port of the website on your machine |
+| `BIND_ADDRESS=127.0.0.1` | the interface on which Compose serves HTTP. The default limits access to your machine. |
 | `PUBLIC_URL=http://localhost:8080` | the address you open (used in links and emails) |
 | `ANTHROPIC_API_KEY=…` | turns on the AI summary and the comparison with a job ad |
-| `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | sends the sign-in emails; without SMTP, the sign-in links are written in the API's logs (`docker compose logs api`) |
+| `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | delivers sign-in links by email. Production requires an SMTP host. For local development without SMTP, read the link with `docker compose logs api`. |
 
 Then `docker compose up -d` again. An admin account (dashboard at `/en/admin`):
 
@@ -131,7 +132,8 @@ site` (http://localhost:8084).
 
 Tests:
 
-- `make test`: Go unit tests (`go vet`, `go test`) and the analyzer's Python rules;
+- `make test` runs Go vet, the Go tests, the analyzer and release-script tests. Set `TEST_DATABASE_URL` to a disposable PostgreSQL instance with database creation rights to include migration and account tests.
+- `make web` runs the web tests and builds the static site in Docker.
 - `make test-sandbox PDF=cv.pdf`: the real analysis container on one of your CVs;
 - `make test-security`: OWASP attacks against the development stack ([tests/security](tests/security/README.md)).
 

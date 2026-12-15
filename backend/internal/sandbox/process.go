@@ -42,9 +42,16 @@ func (p *Process) Run(ctx context.Context, job Job) (*report.Report, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Dir = os.TempDir()
+	// Own the whole temporary tree in the parent so cancellation also removes
+	// work files left by a killed analyzer or extractor.
+	work, err := os.MkdirTemp("", "atscan-job-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(work)
+	cmd.Dir = work
 	cmd.Env = []string{
-		"PATH=/opt/venv/bin:/usr/bin:/bin", "HOME=" + os.TempDir(), "PYTHONDONTWRITEBYTECODE=1", "PYTHONUNBUFFERED=1",
+		"PATH=/opt/venv/bin:/usr/bin:/bin", "HOME=" + work, "TMPDIR=" + work, "PYTHONDONTWRITEBYTECODE=1", "PYTHONUNBUFFERED=1",
 		"ATSCAN_MAX_PAGES=" + strconv.Itoa(job.Limits.MaxPages),
 		"ATSCAN_MAX_CHARS=" + strconv.Itoa(job.Limits.MaxChars),
 	}
@@ -55,7 +62,7 @@ func (p *Process) Run(ctx context.Context, job Job) (*report.Report, error) {
 	stderr.max = 4096
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
-	err := cmd.Run()
+	err = cmd.Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, ErrTimeout
 	}

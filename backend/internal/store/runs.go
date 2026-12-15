@@ -108,13 +108,6 @@ func (s *Store) RetireEngine(ctx context.Context, version string) error {
 	return err
 }
 
-// RecordEngineFacts stores the digest and the tool versions reported by the
-// first run of an engine version (they describe what the version is made of).
-func (s *Store) RecordEngineFacts(ctx context.Context, version, digest string, tools json.RawMessage) {
-	_, _ = s.Pool.Exec(ctx, `UPDATE engine_versions SET digest = coalesce(digest, nullif($2, '')),
-		tools = CASE WHEN tools = '{}'::jsonb THEN $3 ELSE tools END WHERE version = $1`, version, digest, tools)
-}
-
 // --- runners ------------------------------------------------------------------
 
 type Runner struct {
@@ -191,6 +184,7 @@ type Run struct {
 	ScanID        string          `json:"scan_id"`
 	EngineVersion string          `json:"engine_version"`
 	Status        string          `json:"status"`
+	LeaseID       *string         `json:"-"`
 	RunnerID      *string         `json:"-"`
 	Attempts      int             `json:"attempts"`
 	ErrorCode     *string         `json:"error_code"`
@@ -202,12 +196,12 @@ type Run struct {
 	FinishedAt    *time.Time      `json:"finished_at"`
 }
 
-const runCols = `id, scan_id, engine_version, status, runner_id, attempts, error_code, report, score, image_digest,
+const runCols = `id, scan_id, engine_version, status, lease_id, runner_id, attempts, error_code, report, score, image_digest,
 	duration_ms, created_at, finished_at`
 
 func scanRun(row pgx.Row) (*Run, error) {
 	var r Run
-	err := row.Scan(&r.ID, &r.ScanID, &r.EngineVersion, &r.Status, &r.RunnerID, &r.Attempts, &r.ErrorCode, &r.Report,
+	err := row.Scan(&r.ID, &r.ScanID, &r.EngineVersion, &r.Status, &r.LeaseID, &r.RunnerID, &r.Attempts, &r.ErrorCode, &r.Report,
 		&r.Score, &r.ImageDigest, &r.DurationMS, &r.CreatedAt, &r.FinishedAt)
 	if err != nil {
 		return nil, notFound(err)
@@ -234,7 +228,7 @@ func (s *Store) QueueRun(ctx context.Context, scanID string) (*Run, error) {
 // ClaimRun gives the oldest queued run that the runner can execute, under a
 // lease. FOR UPDATE SKIP LOCKED: runners never get the same job.
 func (s *Store) ClaimRun(ctx context.Context, runnerID string, versions []string, lease time.Duration) (*Run, error) {
-	r, err := scanRun(s.Pool.QueryRow(ctx, `UPDATE analysis_runs SET status = 'running', runner_id = $1,
+	r, err := scanRun(s.Pool.QueryRow(ctx, `UPDATE analysis_runs SET status = 'running', runner_id = $1, lease_id = gen_random_uuid(),
 		attempts = attempts + 1, lease_until = now() + $3::interval, started_at = now()
 		WHERE id = (SELECT id FROM analysis_runs WHERE status = 'queued' AND engine_version = ANY($2)
 		            ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
@@ -247,14 +241,31 @@ func (s *Store) ClaimRun(ctx context.Context, runnerID string, versions []string
 }
 
 // RunnerRun returns a running run only to the runner holding its lease.
-func (s *Store) RunnerRun(ctx context.Context, runID, runnerID string) (*Run, error) {
+func (s *Store) RunnerRun(ctx context.Context, leaseID, runnerID string) (*Run, error) {
 	return scanRun(s.Pool.QueryRow(ctx, `SELECT `+runCols+` FROM analysis_runs
-		WHERE id = $1 AND runner_id = $2 AND status = 'running' AND lease_until > now()`, runID, runnerID))
+		WHERE lease_id = $1 AND runner_id = $2 AND status = 'running' AND lease_until > clock_timestamp()`, leaseID, runnerID))
 }
 
-func (s *Store) ExtendLease(ctx context.Context, runID, runnerID string, lease time.Duration) error {
-	tag, err := s.Pool.Exec(ctx, `UPDATE analysis_runs SET lease_until = now() + $3::interval
-		WHERE id = $1 AND runner_id = $2 AND status = 'running'`, runID, runnerID, lease.String())
+// Lock this generation first. Check the wall clock after the lock is acquired,
+// including when another request held the row until after the lease expired.
+const lockRunnerLease = `WITH locked AS MATERIALIZED (
+	SELECT id, lease_until FROM analysis_runs
+	WHERE lease_id = $1 AND runner_id = $2 AND status = 'running' FOR UPDATE
+) `
+const liveRunnerLease = ` WHERE id = (SELECT id FROM locked WHERE lease_until > clock_timestamp())`
+
+func (s *Store) ExtendLease(ctx context.Context, leaseID, runnerID string, lease time.Duration) error {
+	tag, err := s.Pool.Exec(ctx, lockRunnerLease+`UPDATE analysis_runs SET lease_until = clock_timestamp() + $3::interval`+
+		liveRunnerLease, leaseID, runnerID, lease.String())
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (s *Store) ReleaseLease(ctx context.Context, leaseID, runnerID string) error {
+	tag, err := s.Pool.Exec(ctx, lockRunnerLease+`UPDATE analysis_runs SET lease_until = clock_timestamp(), lease_id = NULL`+
+		liveRunnerLease, leaseID, runnerID)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -264,6 +275,7 @@ func (s *Store) ExtendLease(ctx context.Context, runID, runnerID string, lease t
 // RunResult is what a runner sends back.
 type RunResult struct {
 	Report      json.RawMessage
+	Tools       json.RawMessage
 	OK          bool
 	ErrorCode   string
 	Pages       int
@@ -279,7 +291,7 @@ type RunResult struct {
 
 // CompleteRun stores the result and, if this run is the newest finished one
 // of its scan, makes it the scan's current report. One transaction.
-func (s *Store) CompleteRun(ctx context.Context, runID, runnerID string, res RunResult) (*Run, error) {
+func (s *Store) CompleteRun(ctx context.Context, leaseID, runnerID string, res RunResult) (*Run, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -290,14 +302,20 @@ func (s *Store) CompleteRun(ctx context.Context, runID, runnerID string, res Run
 	if !res.OK {
 		status, errCode, report, score = "failed", res.ErrorCode, nil, nil
 	}
-	run, err := scanRun(tx.QueryRow(ctx, `UPDATE analysis_runs SET status = $3, error_code = $4, report = $5, score = $6,
-		image_digest = nullif($7, ''), duration_ms = $8, finished_at = now(), lease_until = NULL
-		WHERE id = $1 AND runner_id = $2 AND status = 'running' RETURNING `+runCols,
-		runID, runnerID, status, errCode, report, score, res.ImageDigest, res.DurationMS))
+	run, err := scanRun(tx.QueryRow(ctx, lockRunnerLease+`UPDATE analysis_runs SET status = $3, error_code = $4, report = $5, score = $6,
+		image_digest = nullif($7, ''), duration_ms = $8, finished_at = now(), lease_until = NULL, lease_id = NULL`+
+		liveRunnerLease+` RETURNING `+runCols,
+		leaseID, runnerID, status, errCode, report, score, res.ImageDigest, res.DurationMS))
 	if err != nil {
 		return nil, err
 	}
 	if res.OK {
+		_, err = tx.Exec(ctx, `UPDATE engine_versions SET digest = coalesce(digest, nullif($2, '')),
+			tools = CASE WHEN tools = '{}'::jsonb THEN $3 ELSE tools END WHERE version = $1`,
+			run.EngineVersion, res.ImageDigest, res.Tools)
+		if err != nil {
+			return nil, err
+		}
 		// Newest finished run wins: an old engine finishing late never
 		// replaces the result of a newer one.
 		_, err = tx.Exec(ctx, `UPDATE scans SET status = 'done', report = $2, pages = $3, char_count = $4,
@@ -322,14 +340,14 @@ func (s *Store) CompleteRun(ctx context.Context, runID, runnerID string, res Run
 // RequeueExpired puts back runs whose runner disappeared; after maxAttempts
 // they fail (a PDF that kills runners is treated as hostile).
 func (s *Store) RequeueExpired(ctx context.Context, maxAttempts int) (requeued, failed int64, err error) {
-	tag, err := s.Pool.Exec(ctx, `UPDATE analysis_runs SET status = 'queued', runner_id = NULL, lease_until = NULL
-		WHERE status = 'running' AND lease_until < now() AND attempts < $1`, maxAttempts)
+	tag, err := s.Pool.Exec(ctx, `UPDATE analysis_runs SET status = 'queued', runner_id = NULL, lease_until = NULL, lease_id = NULL
+		WHERE status = 'running' AND lease_until <= clock_timestamp() AND attempts < $1`, maxAttempts)
 	if err != nil {
 		return 0, 0, err
 	}
 	requeued = tag.RowsAffected()
 	rows, err := s.Pool.Query(ctx, `UPDATE analysis_runs SET status = 'failed', error_code = 'timeout', finished_at = now(),
-		lease_until = NULL WHERE status = 'running' AND lease_until < now() AND attempts >= $1 RETURNING scan_id`, maxAttempts)
+		lease_until = NULL, lease_id = NULL WHERE status = 'running' AND lease_until <= clock_timestamp() AND attempts >= $1 RETURNING scan_id`, maxAttempts)
 	if err != nil {
 		return requeued, 0, err
 	}

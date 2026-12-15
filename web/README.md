@@ -14,9 +14,11 @@ The site exists in French (at the root) and English (under `/en`).
 
 ## Getting started
 
-Everything goes through Docker (no Node on the machine):
+Run these commands from the repository root. For the complete development stack, including the PDF runner, use
+`make dev`. To work on the website alone:
 
 ```bash
+make env
 docker compose -f compose.dev.yaml up -d --build web                  # dev: http://localhost:8083, hot reload
 docker compose -f compose.dev.yaml --profile prod up -d --build site  # production build + Caddy: http://localhost:8084
 ```

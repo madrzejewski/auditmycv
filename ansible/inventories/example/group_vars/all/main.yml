@@ -6,7 +6,7 @@ atscan_version: "1.0.0"
 # comparisons, the newest is what new analyses use). Publish a new one with
 # playbooks/release-engine.yml.
 atscan_engines:
-  - "2.2.1"
+  - "2.2.2"
 
 # --- images -----------------------------------------------------------------------
 registry_host: registry.example.com          # a Gitea/Forgejo, GHCR or self-hosted registry

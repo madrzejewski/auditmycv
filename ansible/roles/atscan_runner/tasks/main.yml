@@ -122,6 +122,7 @@
       GUARD_LISTEN: /run/atscan-docker/docker.sock
       GUARD_IMAGES: "{{ runner_env.RUNNER_IMAGES }}"
       GUARD_RUNTIME: "{{ runner_runtime }}"
+      GUARD_MEMORY_MB: "{{ runner_sandbox_memory_mb | string }}"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - "{{ runner_guard_dir }}:/run/atscan-docker"

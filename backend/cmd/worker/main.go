@@ -67,7 +67,7 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer st.Close()
-	if err := st.Migrate(ctx); err != nil {
+	if err := st.Migrate(ctx, cfg.Limits.Retention); err != nil {
 		return err
 	}
 	files, err := storage.New(cfg.StorageDir, cfg.StorageKey)

@@ -1,5 +1,12 @@
 # Managed by Ansible (role caddy).
 {
+	# Proxy errors also contain the original request URI and Referer.
+	log default {
+		format filter {
+			request>uri delete
+			request>headers delete
+		}
+	}
 {% if caddy_trusted_proxies %}
 	# Behind another reverse proxy that terminates TLS (caddy_trusted_proxies):
 	# plain HTTP, no certificate here.

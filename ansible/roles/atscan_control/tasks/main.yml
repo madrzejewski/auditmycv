@@ -1,3 +1,9 @@
+- name: Check production email delivery before replacing the API
+  ansible.builtin.assert:
+    that: smtp_host | default('') | trim | length > 0
+    fail_msg: Set smtp_host in the control inventory before deploying the production API.
+  when: atscan_env == 'prod'
+
 - name: Registry login
   community.docker.docker_login:
     registry_url: "{{ registry_host }}"
@@ -106,6 +112,7 @@
   ansible.builtin.command:
     argv: [docker, exec, -i, atscan-api, /api, create-admin, "{{ atscan_admin_email }}", "-"]
     stdin: "{{ atscan_admin_password }}"
+  register: admin_provisioning
   when: atscan_admin_email | length > 0
-  changed_when: true
+  changed_when: "admin_provisioning.stdout.startswith('admin updated:')"
   no_log: true

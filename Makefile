@@ -17,12 +17,14 @@ keys: ## print random IP_HASH_KEY and STORAGE_KEY
 ENGINE_VERSION := $(shell cat analyzer/VERSION)
 
 analyzer: ## build the analysis engine image (atscan-analyzer:<analyzer/VERSION>)
-	docker build -f analyzer/Dockerfile --target engine --build-arg ENGINE_VERSION=$(ENGINE_VERSION) \
-		-t atscan-analyzer:$(ENGINE_VERSION) -t atscan-analyzer:latest .
+	docker build -f analyzer/Dockerfile --target engine --build-arg "ENGINE_VERSION=$$ENGINE_VERSION" \
+		-t "atscan-analyzer:$$ENGINE_VERSION" -t atscan-analyzer:latest .
 
 test: ## unit tests: Go (vet + tests) and the analyzer's Python rules
 	cd backend && go vet ./... && go test ./...
 	cd analyzer && python3 test_rules.py
+	cd analyzer && python3 test_concurrent.py
+	python3 tests/test_release.py
 
 test-sandbox: analyzer ## sandbox integration test on a real CV: make test-sandbox PDF=path/to/cv.pdf
 	@test -f "$(PDF)" || { echo "usage: make test-sandbox PDF=path/to/cv.pdf"; exit 1; }
@@ -64,26 +66,37 @@ dev-web: ## Astro dev server on :8083 (docker compose), /api proxied to the API
 # App images (api, worker, runner) share VERSION; the engine image has its own
 # version (analyzer/VERSION). Deploy by setting atscan_version / atscan_engines
 # in the Ansible inventory, never "latest".
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+ifeq ($(origin VERSION),undefined)
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+endif
 REGISTRY ?= registry.example.com/atscan
 # The site's canonical URLs, sitemap and Open Graph links are written at build time.
 SITE_URL ?= https://atscan.example.com
 PUBLIC_DONATE_URL ?=
 PUBLIC_REPO_URL ?=
 
+# Keep release settings as literal arguments when they cross Make and the shell.
+override export VERSION := $(value VERSION)
+override export REGISTRY := $(value REGISTRY)
+override export SITE_URL := $(value SITE_URL)
+override export PUBLIC_DONATE_URL := $(value PUBLIC_DONATE_URL)
+override export PUBLIC_REPO_URL := $(value PUBLIC_REPO_URL)
+override export ENGINE_VERSION := $(value ENGINE_VERSION)
+
 images: ## build the api, worker, runner and web images, tagged $(REGISTRY)/...:$(VERSION)
 	for t in api worker runner; do \
-		docker build --target $$t --build-arg VERSION=$(VERSION) -t $(REGISTRY)/atscan-$$t:$(VERSION) . || exit 1; \
+		docker build --target "$$t" --build-arg "VERSION=$$VERSION" -t "$$REGISTRY/atscan-$$t:$$VERSION" . || exit 1; \
 	done
-	docker build --target serve --build-arg SITE_URL=$(SITE_URL) --build-arg PUBLIC_DONATE_URL=$(PUBLIC_DONATE_URL) \
-		--build-arg PUBLIC_REPO_URL=$(PUBLIC_REPO_URL) -t $(REGISTRY)/atscan-web:$(VERSION) ./web
+	docker build --target serve --build-arg "SITE_URL=$$SITE_URL" --build-arg "PUBLIC_DONATE_URL=$$PUBLIC_DONATE_URL" \
+		--build-arg "PUBLIC_REPO_URL=$$PUBLIC_REPO_URL" -t "$$REGISTRY/atscan-web:$$VERSION" ./web
 
 push: images ## push the app images
-	for t in api worker runner web; do docker push $(REGISTRY)/atscan-$$t:$(VERSION) || exit 1; done
+	for t in api worker runner web; do docker push "$$REGISTRY/atscan-$$t:$$VERSION" || exit 1; done
 
 release-engine: analyzer ## push the engine image; refuses to overwrite a published version
-	@if docker manifest inspect $(REGISTRY)/atscan-analyzer:$(ENGINE_VERSION) >/dev/null 2>&1; then \
-		echo "engine $(ENGINE_VERSION) already published: bump analyzer/VERSION (reports must stay traceable)"; exit 1; fi
-	docker tag atscan-analyzer:$(ENGINE_VERSION) $(REGISTRY)/atscan-analyzer:$(ENGINE_VERSION)
-	docker push $(REGISTRY)/atscan-analyzer:$(ENGINE_VERSION)
-	@echo "next: add $(ENGINE_VERSION) to atscan_engines, then ansible-playbook playbooks/release-engine.yml -e engine_version=$(ENGINE_VERSION)"
+	@state=$$(sh .gitea/engine-tag-state.sh "$$REGISTRY/atscan-analyzer:$$ENGINE_VERSION") || exit 1; \
+	if [ "$$state" = present ]; then \
+		echo "engine $$ENGINE_VERSION already published: bump analyzer/VERSION (reports must stay traceable)"; exit 1; fi
+	docker tag "atscan-analyzer:$$ENGINE_VERSION" "$$REGISTRY/atscan-analyzer:$$ENGINE_VERSION"
+	docker push "$$REGISTRY/atscan-analyzer:$$ENGINE_VERSION"
+	@echo "next: add $$ENGINE_VERSION to atscan_engines, then ansible-playbook playbooks/release-engine.yml -e engine_version=$$ENGINE_VERSION"

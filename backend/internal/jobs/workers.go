@@ -77,7 +77,7 @@ func (w *AIWorker) Work(ctx context.Context, job *river.Job[jobargs.AIArgs]) err
 		_ = w.d.Store.SetAIStatus(ctx, a.ScanID, a.Task, "failed:"+errCode(err))
 		return nil
 	case job.Attempt >= job.MaxAttempts:
-		w.d.Log.Error("ai task failed", "scan", a.ScanID, "task", a.Task, "err", err)
+		w.d.Log.Error("ai task failed", "job", job.ID, "task", a.Task, "err", err)
 		return w.giveUp(ctx, a, "error")
 	}
 	return err // transient: retry

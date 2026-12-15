@@ -7,6 +7,7 @@
 //	GUARD_LISTEN    socket for the runner (default /run/atscan-docker/docker.sock)
 //	GUARD_UPSTREAM  the real Docker socket (default /var/run/docker.sock)
 //	GUARD_IMAGES    engine images a sandbox may use, comma-separated (required)
+//	GUARD_MEMORY_MB   maximum sandbox memory (default 512 MiB)
 //	GUARD_RUNTIME   runtime every sandbox must use (kata, runsc); empty: default
 package main
 
@@ -17,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -63,7 +65,11 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	policy := dockerguard.Policy{Images: images, Runtime: os.Getenv("GUARD_RUNTIME")}
+	memoryMB, err := strconv.ParseInt(env("GUARD_MEMORY_MB", "512"), 10, 32)
+	if err != nil || memoryMB <= 0 {
+		return errors.New("invalid GUARD_MEMORY_MB")
+	}
+	policy := dockerguard.Policy{Images: images, Runtime: os.Getenv("GUARD_RUNTIME"), MemoryBytes: memoryMB << 20}
 	srv := &http.Server{
 		Handler:           dockerguard.New(env("GUARD_UPSTREAM", "/var/run/docker.sock"), policy, log),
 		ReadHeaderTimeout: 10 * time.Second,

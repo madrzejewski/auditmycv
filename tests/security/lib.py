@@ -14,6 +14,7 @@ import hashlib
 import http.cookiejar
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -114,8 +115,17 @@ class Client:
         body, ctype = multipart(PDF if data is None else data, filename, terms, project)
         return self.req("POST", "/api/scans", body, {"X-Captcha": self.captcha()}, ctype)
 
-    def signup(self, email, pw):
-        return self.req("POST", "/api/auth/signup", {"email": email, "password": pw}, {"X-Captcha": self.captcha()})
+    def verified_account(self, email, pw):
+        """Prepare a dedicated local Compose fixture. Mailbox verification itself
+        is covered by TestAccountProofs with an in-memory test mailbox."""
+        if not re.fullmatch(r"sec-[a-z0-9-]+@atscan\.local", email):
+            raise ValueError("a local test account is required")
+        status, response = self.req("POST", "/api/auth/signup", {"email": email}, {"X-Captcha": self.captcha()})
+        if status != 202:
+            return status, response
+        sql(f"UPDATE users SET email_verified_at = now() WHERE email = '{email}' AND NOT is_admin")
+        cli("users", "set-password", email, pw)
+        return self.login(email, pw)
 
     def login(self, email, pw):
         return self.req("POST", "/api/auth/login", {"email": email, "password": pw}, {"X-Captcha": self.captcha()})

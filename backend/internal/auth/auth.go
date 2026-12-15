@@ -16,6 +16,7 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -35,7 +36,9 @@ import (
 
 const (
 	sessionUserKey         = "user_id"
-	sessionAuthAtKey       = "auth_at_us"   // unix time (µs) the session was opened
+	sessionVersionKey      = "user_version"
+	sessionAdminVersionKey = "admin_version"
+	sessionLinkKey         = "requested_link"
 	sessionImpersonatorKey = "impersonator" // admin id while acting as another account
 	ClaimCookie            = "atscan_claim"
 	magicTTL               = 15 * time.Minute
@@ -92,6 +95,19 @@ func HashPassword(pw string) (string, error) {
 	return argon2id.CreateHash(pw, argon2id.DefaultParams)
 }
 
+// EnsureAdmin applies the operator's configured password. The comparison runs
+// under the account lock so concurrent or repeated deployments are idempotent.
+func EnsureAdmin(ctx context.Context, st *store.Store, email, password string) (bool, error) {
+	hash, err := HashPassword(password)
+	if err != nil {
+		return false, err
+	}
+	return st.UpsertAdmin(ctx, email, hash, func(existing string) bool {
+		ok, err := argon2id.ComparePasswordAndHash(password, existing)
+		return err == nil && ok
+	})
+}
+
 // dummyHash makes a login with an unknown email cost the same time as one
 // with a wrong password (no account enumeration through timing).
 var dummyHash, _ = argon2id.CreateHash("not-a-real-password", argon2id.DefaultParams)
@@ -102,7 +118,7 @@ func (s *Service) CheckPassword(ctx context.Context, email, pw string) (*store.U
 		return nil, ErrBadCredentials
 	}
 	u, err := s.store.UserByEmail(ctx, email)
-	if err != nil || u.PasswordHash == nil {
+	if err != nil || !u.Verified() || u.PasswordHash == nil {
 		_, _ = argon2id.ComparePasswordAndHash(pw, dummyHash)
 		return nil, ErrBadCredentials
 	}
@@ -121,96 +137,130 @@ func RandomToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// NewMagicToken issues a single-use login link token.
-func (s *Service) NewMagicToken(ctx context.Context, userID string) (string, error) {
-	t := RandomToken()
-	return t, s.store.CreateLoginToken(ctx, userID, "magic", t, magicTTL)
+// RequestLink binds a new login request to this browser. Another device can
+// still use the link after explicitly confirming its recipient.
+func (s *Service) RequestLink(ctx context.Context) string {
+	token := RandomToken()
+	s.Sessions.Put(ctx, sessionLinkKey, HashClaim(token))
+	return token
 }
 
-func (s *Service) NewVerifyToken(ctx context.Context, userID string) (string, error) {
-	t := RandomToken()
-	return t, s.store.CreateLoginToken(ctx, userID, "verify", t, verifyTTL)
+func (s *Service) RequestedHere(ctx context.Context, token string) bool {
+	return hmac.Equal(s.Sessions.GetBytes(ctx, sessionLinkKey), HashClaim(token))
 }
 
-// Login starts an authenticated session (new token) and attaches the
-// browser's anonymous scans to the account.
-func (s *Service) Login(ctx context.Context, r *http.Request, userID string) error {
+func (s *Service) IssueLink(ctx context.Context, u *store.User, token, purpose string) error {
+	ttl := magicTTL
+	if purpose == "verify" {
+		ttl = verifyTTL
+	}
+	return s.store.CreateLoginToken(ctx, u, purpose, token, ttl)
+}
+
+// Login records the version at credential verification. A concurrent change
+// to the identity invalidates the session even if its cookie is saved later.
+func (s *Service) Login(ctx context.Context, u *store.User) error {
+	if !u.Verified() {
+		return ErrBadCredentials
+	}
 	if err := s.Sessions.RenewToken(ctx); err != nil {
 		return err
 	}
-	s.Sessions.Put(ctx, sessionUserKey, userID)
-	s.Sessions.Put(ctx, sessionAuthAtKey, time.Now().UnixMicro())
+	s.Sessions.Put(ctx, sessionUserKey, u.ID)
+	s.Sessions.Put(ctx, sessionVersionKey, u.SessionVersion)
 	s.Sessions.Remove(ctx, sessionImpersonatorKey)
-	return s.store.ClaimScans(ctx, userID, ClaimHash(r))
-}
-
-// Refresh marks the current session as opened after revokedAt, so that it
-// survives the revocation of the account's other sessions done just before
-// (the database's clock, not this host's, decides).
-func (s *Service) Refresh(ctx context.Context, revokedAt time.Time) error {
-	if err := s.Sessions.RenewToken(ctx); err != nil {
-		return err
-	}
-	s.Sessions.Put(ctx, sessionAuthAtKey, max(time.Now().UnixMicro(), revokedAt.UnixMicro()+1))
+	s.Sessions.Remove(ctx, sessionAdminVersionKey)
+	s.Sessions.Remove(ctx, sessionLinkKey)
 	return nil
 }
 
-// Impersonate makes the admin's session act as another account ("log in as"),
-// without claiming the browser's anonymous scans. StopImpersonating goes back.
-func (s *Service) Impersonate(ctx context.Context, adminID, userID string) error {
+func (s *Service) Refresh(ctx context.Context, u *store.User) error {
 	if err := s.Sessions.RenewToken(ctx); err != nil {
 		return err
 	}
-	s.Sessions.Put(ctx, sessionUserKey, userID)
-	s.Sessions.Put(ctx, sessionImpersonatorKey, adminID)
-	s.Sessions.Put(ctx, sessionAuthAtKey, time.Now().UnixMicro())
+	s.Sessions.Put(ctx, sessionVersionKey, u.SessionVersion)
 	return nil
 }
 
-// Impersonator is the admin acting as the current user, or "".
+func (s *Service) Impersonate(ctx context.Context, admin, target *store.User) error {
+	if !admin.IsAdmin || target.IsAdmin || admin.ID != s.UserID(ctx) || s.Impersonator(ctx) != "" {
+		return ErrBadCredentials
+	}
+	if err := s.Sessions.RenewToken(ctx); err != nil {
+		return err
+	}
+	s.Sessions.Put(ctx, sessionImpersonatorKey, admin.ID)
+	s.Sessions.Put(ctx, sessionAdminVersionKey, s.Sessions.GetInt64(ctx, sessionVersionKey))
+	s.Sessions.Put(ctx, sessionUserKey, target.ID)
+	s.Sessions.Put(ctx, sessionVersionKey, target.SessionVersion)
+	s.Sessions.Remove(ctx, sessionLinkKey)
+	return nil
+}
+
 func (s *Service) Impersonator(ctx context.Context) string {
 	return s.Sessions.GetString(ctx, sessionImpersonatorKey)
 }
 
-// StopImpersonating returns the session to the admin; it returns the admin id
-// and the account that was impersonated.
+// Restoration uses the original admin proof and never advances its version.
 func (s *Service) StopImpersonating(ctx context.Context) (adminID, userID string, err error) {
 	adminID, userID = s.Impersonator(ctx), s.UserID(ctx)
 	if adminID == "" {
 		return "", "", errors.New("not impersonating")
 	}
+	if _, err := s.sessionUser(ctx); err != nil {
+		return "", "", err
+	}
 	if err := s.Sessions.RenewToken(ctx); err != nil {
 		return "", "", err
 	}
 	s.Sessions.Put(ctx, sessionUserKey, adminID)
+	s.Sessions.Put(ctx, sessionVersionKey, s.Sessions.GetInt64(ctx, sessionAdminVersionKey))
 	s.Sessions.Remove(ctx, sessionImpersonatorKey)
-	s.Sessions.Put(ctx, sessionAuthAtKey, time.Now().UnixMicro())
+	s.Sessions.Remove(ctx, sessionAdminVersionKey)
 	return adminID, userID, nil
 }
 
 type ctxKey struct{}
 
-// Validate checks the session's account on every request: a deleted account,
-// or sessions revoked after this one was opened, log the browser out. The
-// user is kept in the request context for CurrentUser.
+func (s *Service) sessionUser(ctx context.Context) (*store.User, error) {
+	u, err := s.store.UserByID(ctx, s.UserID(ctx))
+	if err != nil {
+		return nil, err
+	}
+	if u.SessionVersion != s.Sessions.GetInt64(ctx, sessionVersionKey) {
+		return nil, ErrBadCredentials
+	}
+	if id := s.Impersonator(ctx); id != "" {
+		admin, err := s.store.UserByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if u.IsAdmin || !admin.IsAdmin || !admin.Verified() || admin.SessionVersion != s.Sessions.GetInt64(ctx, sessionAdminVersionKey) {
+			return nil, ErrBadCredentials
+		}
+	} else if !u.Verified() {
+		return nil, ErrBadCredentials
+	}
+	return u, nil
+}
+
 func (s *Service) Validate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
-		id := s.UserID(ctx)
-		if id == "" {
-			next.ServeHTTP(w, r)
-			return
-		}
-		u, err := s.store.UserByID(ctx, id)
-		if errors.Is(err, store.ErrNotFound) || (err == nil && u.SessionsRevokedAt != nil &&
-			s.Sessions.GetInt64(ctx, sessionAuthAtKey) <= u.SessionsRevokedAt.UnixMicro()) {
-			s.Sessions.Remove(ctx, sessionUserKey)
-			s.Sessions.Remove(ctx, sessionImpersonatorKey)
-			next.ServeHTTP(w, r)
-			return
-		}
-		if err == nil {
-			r = r.WithContext(context.WithValue(ctx, ctxKey{}, u))
+		if s.UserID(ctx) != "" {
+			u, err := s.sessionUser(ctx)
+			switch {
+			case errors.Is(err, store.ErrNotFound), errors.Is(err, ErrBadCredentials):
+				if err := s.Logout(ctx); err != nil {
+					http.Error(w, "Session unavailable", http.StatusServiceUnavailable)
+					return
+				}
+			case err != nil:
+				http.Error(w, "Session unavailable", http.StatusServiceUnavailable)
+				return
+			default:
+				r = r.WithContext(context.WithValue(ctx, ctxKey{}, u))
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -224,19 +274,8 @@ func (s *Service) UserID(ctx context.Context) string {
 	return s.Sessions.GetString(ctx, sessionUserKey)
 }
 
-// CurrentUser returns the logged-in user, or nil.
 func (s *Service) CurrentUser(ctx context.Context) *store.User {
-	if u, ok := ctx.Value(ctxKey{}).(*store.User); ok && u.ID == s.UserID(ctx) {
-		return u
-	}
-	id := s.UserID(ctx)
-	if id == "" {
-		return nil
-	}
-	u, err := s.store.UserByID(ctx, id)
-	if err != nil {
-		return nil
-	}
+	u, _ := ctx.Value(ctxKey{}).(*store.User)
 	return u
 }
 

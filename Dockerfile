@@ -28,6 +28,7 @@ COPY --from=backend /out/api /api
 COPY --from=backend --chown=65532:65532 /out/uploads /data/uploads
 # Self-hosting: generated keys (ATSCAN_SECRETS_DIR), on a named volume.
 COPY --from=backend --chown=65532:65532 /out/secrets /data/secrets
+COPY --from=backend --chown=65532:65532 /out/secrets /data/registration
 ENV HTTP_ADDR=:8080
 # 8080 public HTTP; 9101 /metrics and /healthz, never published.
 EXPOSE 8080 9101
@@ -41,10 +42,19 @@ FROM gcr.io/distroless/static-debian12:nonroot AS worker
 COPY --from=backend /out/worker /worker
 COPY --from=backend --chown=65532:65532 /out/uploads /data/uploads
 COPY --from=backend --chown=65532:65532 /out/secrets /data/secrets
+COPY --from=backend --chown=65532:65532 /out/secrets /data/registration
 EXPOSE 9101
 USER nonroot:nonroot
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 CMD ["/worker", "healthcheck"]
 ENTRYPOINT ["/worker"]
+
+# One-shot self-host registration. Only this process exchanges the registration
+# credential for the token used by the local analysis runner.
+FROM gcr.io/distroless/static-debian12:nonroot AS runner-register
+COPY --from=backend /out/runner /runner
+COPY --from=backend --chown=65532:65532 /out/secrets /var/lib/atscan-runner
+USER nonroot:nonroot
+ENTRYPOINT ["/runner", "register"]
 
 # ------------------------------------------------------------------ runner --
 # Data plane: pulls jobs from the API, starts one sandbox per PDF through the

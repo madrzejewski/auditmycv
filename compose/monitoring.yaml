@@ -8,6 +8,7 @@ services:
   prometheus:
     profiles: [monitoring]
     image: docker.io/prom/prometheus:v3.5.0
+    networks: [default, analysis]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -39,6 +40,11 @@ services:
     security_opt: ["no-new-privileges:true"]
     depends_on: [prometheus]
     restart: unless-stopped
+
+# The process runner can only reach the API and its optional metrics scraper.
+networks:
+  analysis:
+    internal: true
 
 volumes:
   prometheus_data:

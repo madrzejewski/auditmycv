@@ -180,7 +180,7 @@ export const fr = {
       },
       {
         title: "Accès au rapport",
-        text: "Seul le navigateur ou le compte qui a déposé le PDF peut ouvrir le rapport. Un lien de partage public n’existe que si vous le créez, et vous pouvez le révoquer.",
+        text: "Toute personne qui connaît le lien d’un rapport anonyme peut le lire. Dans votre compte, les rapports sont privés. Vous pouvez créer un lien de partage public et le révoquer.",
       },
       {
         title: "Contact et droits",
@@ -235,7 +235,7 @@ export const fr = {
       { title: "Votre CV et son analyse", text: "Le PDF est ouvert dans un environnement isolé, sans accès au réseau. Le texte extrait sert à produire le rapport : constats, conseils, mots-clés. N’envoyez que votre propre CV, ou celui d’une personne qui vous y a autorisé." },
       { title: "Traitement par une IA", text: "Le texte extrait de votre CV peut être transmis à un fournisseur d’intelligence artificielle (Anthropic, modèle Claude) pour être analysé, nettoyé ou résumé, et, si vous la collez, l’annonce d’emploi pour la comparaison. Le fournisseur traite ces données pour notre compte et ne les conserve que le temps nécessaire selon ses conditions. Le résultat est indicatif et doit être relu." },
       { title: "Conservation et suppression", text: "Sans compte, le PDF est effacé à la fin de l’analyse et le rapport après 7 jours. Avec un compte, le PDF est conservé chiffré avec son rapport, et supprimé avec lui. Un rapport partagé publiquement, et les autres versions de son projet, ne sont plus supprimés automatiquement tant que le lien existe. Vous pouvez tout supprimer à tout moment." },
-      { title: "Accès aux rapports", text: "Un rapport créé sans compte est accessible à toute personne qui connaît son lien ; il est rattaché à votre compte si vous vous connectez ensuite dans le même navigateur. Un rapport créé avec un compte est privé : seul ce compte y accède, sauf si vous créez un lien de partage public." },
+      { title: "Accès aux rapports", text: "Un rapport créé sans compte est accessible à toute personne qui connaît son lien. Après connexion, vous pouvez importer les rapports de ce navigateur depuis « Mes rapports » en confirmant le compte destinataire. Un rapport créé avec un compte est privé : seul ce compte y accède, sauf si vous créez un lien de partage public." },
       { title: "Statistiques anonymes", text: "Nous comptons les mots-clés (compétences, technologies, langues) présents dans les CV et les annonces, par famille de métiers. Ces compteurs ne contiennent ni texte, ni identité, ni lien avec un rapport ; ils sont publiés sur la page Tendances." },
       { title: "Usage acceptable et journal", text: "Pas d’envoi automatisé en masse, pas de contournement des limites, pas de contenu illicite. Pour la sécurité et nos obligations légales, les opérations sensibles (connexion, envoi, suppression, actions d’administration) sont journalisées avec l’adresse IP et la date." },
       { title: "Contact et modifications", text: "Pour exercer vos droits ou pour toute question, contactez le responsable du service. Ces conditions peuvent évoluer ; la version en vigueur est celle publiée sur cette page." },

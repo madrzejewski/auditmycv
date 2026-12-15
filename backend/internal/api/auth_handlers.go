@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -54,6 +53,14 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	out := map[string]any{"user": uv, "limits": dailyLimits(u), "usage": usage, "unlimited": s.unlimited(u)}
+	if claim := auth.ClaimHash(r); u != nil && u.Verified() && claim != nil && s.auth.Impersonator(r.Context()) == "" {
+		available, err := s.store.HasClaimableScans(r.Context(), claim)
+		if err != nil {
+			internalError(w)
+			return
+		}
+		out["can_import"] = available
+	}
 	if id := s.auth.Impersonator(r.Context()); id != "" {
 		if a, err := s.store.UserByID(r.Context(), id); err == nil {
 			out["impersonator"] = a.Email
@@ -67,55 +74,10 @@ type credentials struct {
 	Password string `json:"password"`
 }
 
-// handleSignup creates an account from an email (and an optional password).
-// With a password the session starts at once; without, a magic link is sent.
+// The signup alias accepts the legacy optional password field. A password is
+// established only by the verified owner on the account page.
 func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
-	if !s.checkCaptcha(w, r) {
-		return
-	}
-	var in credentials
-	if !httpx.Decode(w, r, 4<<10, &in) {
-		return
-	}
-	email, err := auth.NormalizeEmail(in.Email)
-	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "invalid_email", "Invalid email address.")
-		return
-	}
-	var hash *string
-	if in.Password != "" {
-		h, err := auth.HashPassword(in.Password)
-		if err != nil {
-			httpx.Error(w, http.StatusBadRequest, "weak_password", "The password must be 10 to 128 characters long.")
-			return
-		}
-		hash = &h
-	}
-	ctx := r.Context()
-	u, err := s.store.CreateUser(ctx, email, hash)
-	if errors.Is(err, store.ErrEmailTaken) {
-		// Do not reveal that the account exists: send a login link instead.
-		if existing, err := s.store.UserByEmail(ctx, email); err == nil {
-			s.sendMagicLink(ctx, existing, siteLang(r))
-		}
-		httpx.JSON(w, http.StatusAccepted, map[string]any{"status": "check_email"})
-		return
-	} else if err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "internal", "Internal error.")
-		return
-	}
-	s.audit(r, "signup", u.ID, "", map[string]any{"email": email, "password": hash != nil})
-	if hash == nil {
-		s.sendMagicLink(ctx, u, siteLang(r))
-		httpx.JSON(w, http.StatusAccepted, map[string]any{"status": "check_email"})
-		return
-	}
-	s.sendVerify(ctx, u, siteLang(r))
-	if err := s.auth.Login(ctx, r, u.ID); err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "internal", "Internal error.")
-		return
-	}
-	httpx.JSON(w, http.StatusCreated, map[string]any{"status": "logged_in", "user": viewUser(u)})
+	s.handleMagicRequest(w, r)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -145,7 +107,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusUnauthorized, "bad_credentials", "Wrong email or password.")
 		return
 	}
-	if err := s.auth.Login(r.Context(), r, u.ID); err != nil {
+	if err := s.auth.Login(r.Context(), u); err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "internal", "Internal error.")
 		return
 	}
@@ -159,10 +121,8 @@ func (s *Server) handleMagicRequest(w http.ResponseWriter, r *http.Request) {
 	if !s.checkCaptcha(w, r) {
 		return
 	}
-	var in struct {
-		Email string `json:"email"`
-	}
-	if !httpx.Decode(w, r, 2<<10, &in) {
+	var in credentials
+	if !httpx.Decode(w, r, 4<<10, &in) {
 		return
 	}
 	email, err := auth.NormalizeEmail(in.Email)
@@ -171,49 +131,88 @@ func (s *Server) handleMagicRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	u, err := s.store.UserByEmail(ctx, email)
-	if errors.Is(err, store.ErrNotFound) {
-		u, err = s.store.CreateUser(ctx, email, nil)
+	u, created, err := s.store.FindOrCreateUser(ctx, email)
+	if err != nil {
+		internalError(w)
+		return
 	}
-	if err == nil {
-		s.sendMagicLink(ctx, u, siteLang(r))
-		s.audit(r, "magic_request", u.ID, "", nil)
+	if created {
+		s.audit(r, "signup", u.ID, "", map[string]any{"email": email})
 	}
+	token := s.auth.RequestLink(ctx)
+	s.sendLink(ctx, u, siteLang(r), "magic", token)
+	s.audit(r, "magic_request", u.ID, "", nil)
 	httpx.JSON(w, http.StatusAccepted, map[string]any{"status": "check_email"})
 }
 
-// handleMagicVerify consumes a magic or verification token: the email is
-// proven, the session starts.
 func (s *Server) handleMagicVerify(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Token string `json:"token"`
-		Kind  string `json:"kind"` // "magic" (default) or "verify"
+		Token        string `json:"token"`
+		Kind         string `json:"kind"`
+		ConfirmEmail string `json:"confirm_email"`
 	}
-	if !httpx.Decode(w, r, 1<<10, &in) || len(in.Token) != 43 {
-		httpx.Error(w, http.StatusBadRequest, "invalid_token", "Invalid or expired link.")
+	if !httpx.Decode(w, r, 1<<10, &in) {
 		return
 	}
-	purpose := "magic"
-	if in.Kind == "verify" {
-		purpose = "verify"
+	if in.Kind == "" {
+		in.Kind = "magic"
+	}
+	invalid := func() { httpx.Error(w, http.StatusBadRequest, "invalid_token", "Invalid or expired link.") }
+	if len(in.Token) != 43 || (in.Kind != "magic" && in.Kind != "verify") {
+		invalid()
+		return
 	}
 	ctx := r.Context()
-	userID, err := s.store.ConsumeLoginToken(ctx, purpose, in.Token)
+	email, err := s.store.LoginTokenRecipient(ctx, in.Kind, in.Token)
 	if err != nil {
-		httpx.Error(w, http.StatusBadRequest, "invalid_token", "Invalid or expired link.")
+		invalid()
 		return
 	}
-	if err := s.store.MarkVerified(ctx, userID); err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "internal", "Internal error.")
+	w.Header().Set("Cache-Control", "no-store")
+	if in.ConfirmEmail == "" && !s.auth.RequestedHere(ctx, in.Token) {
+		httpx.JSON(w, http.StatusOK, map[string]string{"status": "confirm_email", "email": email})
 		return
 	}
-	if err := s.auth.Login(ctx, r, userID); err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "internal", "Internal error.")
+	if in.ConfirmEmail != "" && in.ConfirmEmail != email {
+		invalid()
 		return
 	}
-	s.audit(r, "login", userID, "", map[string]any{"method": purpose})
-	u, _ := s.store.UserByID(ctx, userID)
+	u, err := s.store.ConsumeLoginToken(ctx, in.Kind, in.Token, email)
+	if err != nil {
+		invalid()
+		return
+	}
+	if err := s.auth.Login(ctx, u); err != nil {
+		internalError(w)
+		return
+	}
+	s.audit(r, "login", u.ID, "", map[string]any{"method": in.Kind})
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": "logged_in", "user": viewUser(u)})
+}
+
+// Import requires an intentional action naming the current, verified recipient.
+func (s *Server) handleClaimScans(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ConfirmEmail string `json:"confirm_email"`
+	}
+	if !httpx.Decode(w, r, 1<<10, &in) {
+		return
+	}
+	ctx := r.Context()
+	u := s.auth.CurrentUser(ctx)
+	if u == nil || !u.Verified() || s.auth.Impersonator(ctx) != "" || in.ConfirmEmail != u.Email {
+		httpx.Error(w, http.StatusForbidden, "confirm_mismatch", "Confirm the destination email address.")
+		return
+	}
+	count, err := s.store.ClaimScans(ctx, u, auth.ClaimHash(r))
+	if err != nil {
+		internalError(w)
+		return
+	}
+	if count > 0 {
+		s.audit(r, "scans_import", u.ID, "", map[string]any{"count": count})
+	}
+	httpx.JSON(w, http.StatusOK, map[string]int64{"imported": count})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -237,15 +236,14 @@ func (s *Server) handleSetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if err := s.store.SetPassword(ctx, s.auth.UserID(ctx), h); err != nil {
-		httpx.Error(w, http.StatusInternalServerError, "internal", "Internal error.")
+	u := s.auth.CurrentUser(ctx)
+	if u == nil || !u.Verified() {
+		httpx.Error(w, http.StatusForbidden, "email_unverified", "Confirm the email address first.")
 		return
 	}
-	// Other sessions end (a stolen session cannot outlive a password change);
-	// this one goes on.
-	revokedAt, err := s.store.RevokeSessions(ctx, s.auth.UserID(ctx))
+	u, err = s.store.SetPassword(ctx, u, h)
 	if err == nil {
-		err = s.auth.Refresh(ctx, revokedAt)
+		err = s.auth.Refresh(ctx, u)
 	}
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "internal", "Internal error.")
@@ -269,14 +267,14 @@ var mailTexts = map[string]struct{ linkPath, magicSubject, magicBody, verifySubj
 		magicSubject:  "Votre lien de connexion AuditMyCV",
 		magicBody:     "Bonjour,\n\nVoici votre lien de connexion à AuditMyCV, valable 15 minutes et une seule fois :\n\n%s\n\nSi vous n'avez rien demandé, ignorez ce message.\n",
 		verifySubject: "Confirmez votre adresse email",
-		verifyBody:    "Bienvenue sur AuditMyCV !\n\nConfirmez votre adresse pour débloquer l'analyse par l'IA :\n\n%s\n",
+		verifyBody:    "Bienvenue sur AuditMyCV !\n\nConfirmez cette adresse pour vous connecter à votre compte :\n\n%s\n",
 	},
 	"en": {
 		linkPath:      "/en/sign-in/link",
 		magicSubject:  "Your AuditMyCV sign-in link",
 		magicBody:     "Hello,\n\nHere is your sign-in link to AuditMyCV, valid for 15 minutes and once only:\n\n%s\n\nIf you did not ask for it, ignore this message.\n",
 		verifySubject: "Confirm your email address",
-		verifyBody:    "Welcome to AuditMyCV!\n\nConfirm your address to unlock the AI analysis:\n\n%s\n",
+		verifyBody:    "Welcome to AuditMyCV!\n\nConfirm this address to sign in to your account:\n\n%s\n",
 	},
 }
 
@@ -292,29 +290,27 @@ func (s *Server) mailAllowed(ctx context.Context, u *store.User) bool {
 }
 
 func (s *Server) sendMagicLink(ctx context.Context, u *store.User, lang string) {
-	if !s.mailAllowed(ctx, u) {
-		return
-	}
-	token, err := s.auth.NewMagicToken(ctx, u.ID)
-	if err != nil {
-		s.log.Error("magic token", "err", err)
-		return
-	}
-	m := mailTexts[lang]
-	s.sendAsync(u.Email, m.magicSubject, fmt.Sprintf(m.magicBody, s.cfg.PublicURL+m.linkPath+"?token="+token))
+	s.sendLink(ctx, u, lang, "magic", auth.RandomToken())
 }
 
 func (s *Server) sendVerify(ctx context.Context, u *store.User, lang string) {
+	s.sendLink(ctx, u, lang, "verify", auth.RandomToken())
+}
+
+func (s *Server) sendLink(ctx context.Context, u *store.User, lang, kind, token string) {
 	if !s.mailAllowed(ctx, u) {
 		return
 	}
-	token, err := s.auth.NewVerifyToken(ctx, u.ID)
-	if err != nil {
-		s.log.Error("verify token", "err", err)
+	if err := s.auth.IssueLink(ctx, u, token, kind); err != nil {
+		s.log.Error("issue login link", "err", err)
 		return
 	}
 	m := mailTexts[lang]
-	s.sendAsync(u.Email, m.verifySubject, fmt.Sprintf(m.verifyBody, s.cfg.PublicURL+m.linkPath+"?kind=verify&token="+token))
+	subject, body := m.magicSubject, m.magicBody
+	if kind == "verify" {
+		subject, body = m.verifySubject, m.verifyBody
+	}
+	s.sendAsync(u.Email, subject, fmt.Sprintf(body, s.cfg.PublicURL+m.linkPath+"?kind="+kind+"&token="+token))
 }
 
 // sendAsync sends without making the request wait (and without leaking,

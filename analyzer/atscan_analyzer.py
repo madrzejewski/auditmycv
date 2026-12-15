@@ -21,6 +21,7 @@ import resource
 import subprocess
 import sys
 import time
+import tempfile
 from collections import Counter
 from dataclasses import asdict
 
@@ -32,12 +33,11 @@ from codes import code_of
 MAX_BYTES = int(os.environ.get("ATSCAN_MAX_BYTES", 5 * 1024 * 1024))
 MAX_PAGES = int(os.environ.get("ATSCAN_MAX_PAGES", 10))
 MAX_CHARS = int(os.environ.get("ATSCAN_MAX_CHARS", 60_000))
-WORK = "/tmp/cv.pdf"
 TIKA_JAR = os.environ.get("ATSCAN_TIKA_JAR", "/opt/tika/tika-app.jar")
 # A small, bounded JVM: it must fit in the sandbox (and under RLIMIT_AS).
 JAVA_OPTS = ["-Xmx256m", "-Xss512k", "-XX:+UseSerialGC", "-XX:-UsePerfData", "-XX:TieredStopAtLevel=1",
              "-XX:CompressedClassSpaceSize=64m", "-XX:ReservedCodeCacheSize=32m", "-XX:MaxMetaspaceSize=128m",
-             "-Djava.io.tmpdir=/tmp", "-Djava.awt.headless=true"]
+             "-Djava.awt.headless=true"]
 
 
 def limit_self() -> None:
@@ -144,7 +144,7 @@ def page_limited_extractors(max_pages: int) -> None:
 def tika_text(path: str) -> str:
     """Apache Tika (PDFBox underneath): the text extraction of many Java
     recruitment and search stacks. Plain text, UTF-8."""
-    out = subprocess.run(["java", *JAVA_OPTS, "-jar", TIKA_JAR, "--text", "--encoding=UTF-8", path],
+    out = subprocess.run(["java", *JAVA_OPTS, "-Djava.io.tmpdir=" + os.path.dirname(path), "-jar", TIKA_JAR, "--text", "--encoding=UTF-8", path],
                          capture_output=True, timeout=remaining(30), check=True)
     return out.stdout.decode("utf-8", "replace")
 
@@ -379,19 +379,16 @@ def main() -> int:
         elif b"%PDF-" not in data[:1024]:
             result = fail("not_a_pdf")
         else:
-            with open(WORK, "wb") as target:
-                target.write(data)
-            del data
-            result = analyze(WORK)
+            with tempfile.TemporaryDirectory(prefix="atscan-") as work:
+                path = os.path.join(work, "cv.pdf")
+                with open(path, "xb") as target:
+                    target.write(data)
+                del data
+                result = analyze(path)
     except MemoryError:
         result = fail("too_complex")
     except Exception:  # noqa: BLE001 - the error type is not for the client
         result = fail("internal")
-    finally:
-        try:
-            os.remove(WORK)
-        except OSError:
-            pass
     sys.stdout.write(json.dumps(result, ensure_ascii=False))
     sys.stdout.flush()
     return 0

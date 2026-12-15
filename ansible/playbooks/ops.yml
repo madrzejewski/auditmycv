@@ -31,7 +31,9 @@
         status_code: [200, 503]
       register: public_status
       delegate_to: localhost
-      become: false
+      vars:
+        # Override the inventory connection variable for this local HTTP request.
+        ansible_become: false
       tags: [health, never]
 
     - name: Show health

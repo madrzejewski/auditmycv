@@ -4,12 +4,15 @@
 system (ATS) actually extracts from it, the candidate profile it would fill in, what goes wrong (icons, columns
 read in the wrong order, detached dates, missing contact details…) and how to fix it. Free and open source.
 
+[Try AuditMyCV online](https://auditmycv.com/).
+
 Most companies filter applications with an ATS before a human reads them. A CV that looks perfect in a PDF
 viewer can come out as scrambled text: the skills column mixed into the experience, the dates lost, the phone
 number turned into symbols. AuditMyCV shows you that text, with four different PDF extractors and two parsers,
 so you can fix the CV before you send it.
 
-AuditMyCV was built by [Alexis Madrzejewski](https://madrzejewski.com) after the article
+[Alexis Madrzejewski](https://madrzejewski.com) used [Claude Code](https://claude.com/product/claude-code)
+to help generate the code for AuditMyCV. The project grew out of his article
 [Writing your CV in LaTeX with moderncv](https://madrzejewski.com/en/articles/elegant-cv-latex-moderncv/)
 ([version française](https://madrzejewski.com/articles/creer-cv-elegant-latex-moderncv/)), and the question
 its readers asked most: can recruitment software actually read this CV? Its readability checks come from the
@@ -21,7 +24,7 @@ You need [Docker](https://docs.docker.com/get-docker/) with the compose plugin, 
 [Podman](https://podman.io/) with `podman compose`. Nothing else: no key, no account, no configuration.
 
 ```bash
-git clone <repository-url> auditmycv
+git clone https://github.com/madrzejewski/auditmycv.git
 cd auditmycv
 docker compose up -d
 ```
